@@ -103,7 +103,8 @@ struct Frame {
     F dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
     F sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
     F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-    int loops,grab,merge,mode,reset,drains,gate,fast;
+    int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
+    F side,jolt;
 };
 struct Flight {
     F y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
@@ -121,12 +122,14 @@ struct Globe {
 struct Pair { int i,j; };
 struct Face { F x,y,r,vx,vy,z,vz;int key; };
 struct Stats {
-    int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported;
+    int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported,removed;
     F time,zmin,zmax,press,energy;
 };
 class Sim {
 public:
     F W,H,D,d,wd,h,h2,invh2,k0,t=0,accum=0,source=0,stroke=0,px=-999,py=-999;
+    F contactOffset=0,gripX=0,gripY=0;
+    V handVelocity;
     int nx,ny,nz,held=0,rolling=0,seq=0,parcel=0;
     int bottle=0;
     Frame a{};
@@ -366,7 +369,8 @@ public:
             // The last bit of a throw must not be interpreted as a new push.
             px=x;py=y;return;
         }
-        if(!held&&fabsf(dx)>.10f&&x>=0&&px>=0){
+        const bool moving=fabsf(dx)>.10f;
+        if(!held&&(moving||(stroke>0&&rolling))&&x>=0&&px>=0){
             int key=0;F bed=H,score=1e8f;
             auto mark=[&](int k,F y){
                 F distance=y-py;
@@ -379,12 +383,13 @@ public:
                 for(auto& q:b){
                     if(!q.count||q.ground<=0||q.bed!=key||py<q.x.y-q.r-10)continue;
                     bool driving=stroke>0&&rolling==q.id;
+                    if(!moving&&!driving)continue;
                     F gap=fabsf(q.x.x-px)-q.r;
                     if(gap>(driving?112:15))continue;
                     F cost=gap-(driving?160.f:0.f);
                     if(cost<best){best=cost;target=&q;}
                 }
-                if(!target&&stroke<=0){
+                if(!target&&moving&&stroke<=0){
                     // The cursor sees the front of a projected 3D surface.
                     // Prefer the exposed grains; don't seed from the air, water
                     // or another window behind the selected strip.
@@ -405,16 +410,22 @@ public:
                     }
                 }
                 if(target){
-                    // A tangential impulse on the upper hemisphere supplies
-                    // both linear and angular momentum. Friction resolves slip.
-                    F hand=clamp(dx/dt,-1050.f,1050.f);
-                    F goal=clamp(hand+(x-target->x.x)*10,-1170.f,1170.f);
-                    F dv=clamp((goal-target->v.x)*36,-18000.f,18000.f)*dt/(1+sq(target->r/44));
-                    if(dx*dv>0){
-                        target->v.x+=dv;
-                        target->omega.z+=.90f*dv/target->r;
-                    }
-                    rolling=target->id;stroke=.16f;
+                    // Keep the initial contact continuous, then roll the
+                    // centre under the hand. The hand can brake as well as
+                    // push, but only while it is still over the snow.
+                    if(rolling!=target->id||stroke<=0)
+                        contactOffset=clamp(target->x.x-px,-target->r,target->r);
+                    contactOffset*=expf(-fabsf(dx)/31.f);
+                    F error=px+contactOffset-target->x.x;
+                    F goal=clamp(dx/dt+clamp(error*34.f,-540.f,540.f),-1550.f,1550.f);
+                    F budget=dt*55500.f/(1+.27f*sq(target->r/43));
+                    F dv=clamp((goal-target->v.x)*.86f,-budget,budget);
+                    target->v.x+=dv;
+                    target->omega.z+=dv/target->r;
+                    rolling=target->id;
+                    // No renewal on a stationary pointer. Leaving the
+                    // support or lifting the pointer permits free coasting.
+                    if(moving)stroke=.115f;
                 }
             }
         }
@@ -454,6 +465,7 @@ public:
                 q.warm+=dr*3*q.count/max(r,1.f);
                 while(q.warm>=1&&q.count){
                     q.warm-=1;q.count--;s.thawed++;
+                    if(a.noWater){s.removed++;continue;}
                     F th=rnd()*pi*2;
                     V offset(cosf(th)*r*.67f,r*.75f,sinf(th)*r*.67f);
                     add(q.x+offset,q.v*.72f+cross(q.omega,offset)*.2f,true,false);
@@ -464,9 +476,14 @@ public:
             bool grip=held==q.id;
             q.ground=max(0.f,q.ground-dt);
             q.v.y+=1420*a.gravity*dt;
+            q.v.x+=1420*a.side*dt;
             if(grip){
                 V dest(a.dragX,a.dragY,D*.5f);
-                q.v+=limited((dest-q.x)*3000-q.v*88,48000)*dt;
+                // A moving anchor needs velocity feed-forward. Interpolate
+                // across solver ticks instead of jumping to the last sample.
+                V error=dest-q.x-handVelocity*dt;
+                V aim=limited(error*34.f,1180)+handVelocity;
+                q.v+=limited((aim-q.v)*.87f,dt*59000);
                 q.ground=0;q.bed=0;
             }
             q.v=limited(q.v,1900);
@@ -547,6 +564,7 @@ public:
             }
             if(contact&&(!grip||pressing)){
                 q.ground=.052f;
+                if(grip)q.omega.z+=.91f*(q.v.x/q.r-q.omega.z);
                 V slip(q.v.x-q.omega.z*q.r,0,q.v.z+q.omega.x*q.r);
                 V friction=limited(slip*(-1.f/3.5f),dt*1420*a.gravity*1.18f);
                 q.v+=friction;q.omega+=cross(V(0,1,0),friction)*(2.5f/q.r);
@@ -598,10 +616,19 @@ public:
                 F sunward=1/(1+sq(dx/(W*.21f)));
                 F close=sat(1-sqrtf(dx*dx+dy*dy)/105);
                 p.T+=dt*heat*(.078f+.138f*sunward+1.25f*sq(close)*a.heat);
-                if(p.T>=1){p.water=true;p.bed=0;s.thawed++;}
+                if(p.T>=1){
+                    s.thawed++;
+                    if(a.noWater){p.dead=true;s.removed++;continue;}
+                    p.water=true;p.bed=0;
+                }
             }
             p.before=p.x;
             p.v.y+=dt*1420*a.gravity*(p.water?1.f:.997f);
+            if(a.side!=0){
+                F shear=a.side;
+                if(!p.water&&p.bed)shear-=clamp(shear,-.26f*a.gravity,.26f*a.gravity);
+                p.v.x+=dt*1420*shear;
+            }
             if(!p.water&&p.age<.55f){
                 p.v.x+=dt*a.wind*snowAt(p.x.x,p.x.y)*42;
                 p.v=p.v*(1/(1+.55f*dt));
@@ -732,7 +759,7 @@ public:
     }
     void tank(){
         // Water behind a gate. Snow on the far side of a granite boulder.
-        lattice(V(d,H-46,d),V(W*.318f-2*d,46,D-2*d),true);
+        if(!a.noWater)lattice(V(d,H-46,d),V(W*.318f-2*d,46,D-2*d),true);
         F spacing=d*1.01f;
         for(F x=.66f*W;x<W-d;x+=spacing)for(F z=d;z<D-d;z+=spacing){
             F height=2.5f+43*expf(-sq((x-.82f*W)/37)-sq((z-.42f*D)/33))+
@@ -784,7 +811,29 @@ public:
                 ball({W*.22f,32,D*.57f},{117,660,-38},units(15));bottle=1;
             }
         }
+        // Apply after the lab has set its own lighting too. Count discarded
+        // water separately so it cannot trigger either of the outlet jets.
+        if(a.noSun)a.sun=0;
+        if(a.noStorm)a.storm=0;
+        if(a.noWater&&s.water){
+            auto end=remove_if(g.begin(),g.end(),[](const Grain& p){return p.water;});
+            s.removed+=int(g.end()-end);
+            g.erase(end,g.end());
+        }
         setLedges(l,count);
+        // A kick belongs to the input sample, never to every solver substep.
+        if(a.jolt!=0){
+            F kick=clamp(a.jolt,-1.55f,1.55f),power=fabsf(kick);
+            for(auto& q:b)if(q.id!=a.grab&&q.id!=held){
+                q.v+=V(155*kick,-228*power,0);
+                q.ground=0;q.bed=0;
+            }
+            for(auto& p:g){
+                if(!p.water&&p.bed&&rnd()>power*.64f)continue;
+                p.v+=V(kick*(82+137*rnd()),-power*(112+200*rnd()),power*signedRand()*72);
+                p.bed=0;
+            }
+        }
         accum+=clamp(a.dt,0.f,.085f);
         constexpr F tick=1.f/100;
         int steps=int((accum+.000001f)/tick);
@@ -796,11 +845,17 @@ public:
            fabsf(a.x-px)>max(320.f,steps*62.f)||fabsf(a.y-py)>max(45.f,steps*14.f)){
             startX=px=a.x;startY=py=a.y;rolling=0;stroke=0;
         }
+        const F endX=a.dragX,endY=a.dragY;
+        const bool follow=a.grab&&a.grab==held&&steps>0;
+        F fromX=follow?gripX:endX,fromY=follow?gripY:endY;
+        handVelocity=follow?limited(V(endX-fromX,endY-fromY,0)*(1/(steps*tick)),1750):V();
         for(int i=1;i<=steps;i++){
             F k=F(i)/steps;
+            a.dragX=fromX+(endX-fromX)*k;a.dragY=fromY+(endY-fromY)*k;
             pushControl(startX+(a.x-startX)*k,startY+(a.y-startY)*k,tick);
             step(tick);accum-=tick;
         }
+        if(steps>0){gripX=endX;gripY=endY;}
         stats();
     }
 #include "Surface3D.inl"

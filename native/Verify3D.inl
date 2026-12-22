@@ -11,7 +11,7 @@ static Frame init(){
 }
 static void audit(Sim& sim){
     Stats& s=sim.s;
-    expect(s.added==s.live+s.west+s.east+s.exported,"mass loss");
+    expect(s.added==s.live+s.west+s.east+s.exported+s.removed,"mass loss");
     expect(isfinite(s.energy),"non-finite energy");
     for(auto& q:sim.b)expect(isfinite(q.x.x+q.x.y+q.x.z+q.omega.x+q.v.y),"unstable rotation");
     for(auto& p:sim.g)expect(p.x.z>=0&&p.x.z<=sim.D&&p.x.x>=0&&p.x.x<=sim.W&&p.x.y<=sim.H,"particle escaped");
@@ -244,7 +244,90 @@ static void verifyBands(){
     expect(!normal.covered.empty(),"smooth image");
     puts("PASS smooth 3D desktop roll, 80 percent raster and mass conservation");
 }
+static void weatherSwitches(){
+    for(int fast:{0,1}){
+        Frame f=init();f.fast=fast;f.dt=.02f;
+        Sim desk(480,300,54,5);
+        desk.add({200,130,25},{},true);
+        desk.add({241,120,25},{});
+        f.grab=desk.ball({140,92,27},{},desk.units(16)).id;
+        f.dragX=f.sx=140;f.dragY=f.sy=92;f.sun=1;f.storm=1;f.noSun=1;f.noStorm=1;
+        desk.run(f,nullptr,0);audit(desk);
+        expect(desk.a.sun==0&&desk.a.storm==0&&desk.s.water==1&&!desk.s.thawed,"weather disabled");
+        int packed=desk.s.packed;
+        f.noWater=1;f.dt=0;
+        desk.run(f,nullptr,0);audit(desk);
+        expect(desk.s.packed==packed&&desk.s.snow==1&&desk.s.water==0&&desk.s.removed==1,"clear water only");
+        f.noSun=0;f.dt=.04f;
+        for(int i=0;i<280;i++){
+            desk.run(f,nullptr,0);audit(desk);
+            expect(!desk.s.water&&!desk.s.west&&!desk.s.east,"dry thaw created water");
+        }
+        expect(desk.s.removed==desk.s.added&&desk.s.thawed==packed+1,"dry grain and ball thaw");
+        f.noWater=0;f.grab=0;
+        desk.add({140,92,27},{});desk.g.back().T=.9999f;
+        desk.run(f,nullptr,0);audit(desk);
+        expect(desk.s.water==1,"new water only");
+        Sim lab(372,198,116,5);
+        f.mode=1;f.noSun=f.noWater=1;f.reset=4;
+        lab.run(f,nullptr,0);audit(lab);
+        expect(lab.s.snow>0&&!lab.s.water&&!lab.a.sun,"lab overrides");
+    }
+    puts("PASS 3D independent sun, storm and water, dry thaw, re-enable and laboratory");
+}
+static void motionInput(){
+    for(int sign:{-1,1}){
+        Sim desk(700,350,54,5);
+        auto f=init();f.side=.52f*sign;f.gravity=.854f;
+        desk.ball({350,332,27},{},desk.units(17));
+        for(int i=0;i<25;i++){desk.run(f,nullptr,0);audit(desk);}
+        expect(desk.b.size()==1&&sign*(desk.b[0].x.x-350)>22,"inclined ground");
+        desk.add({160,345,15},{},true);desk.add({232,345,35},{});
+        f.side=0;f.gravity=1;f.jolt=F(sign);f.dt=.01f;
+        desk.run(f,nullptr,0);audit(desk);
+        expect(desk.b[0].v.y<-190&&desk.g[0].v.y<-60&&desk.g[1].v.y<-60,"jolt");
+        auto vy=desk.b[0].v.y;
+        f.jolt=0;desk.run(f,nullptr,0);audit(desk);
+        expect(desk.b[0].v.y>vy,"no repeated jolt");
+        Sim held(500,300,54,5);
+        f.grab=held.ball({200,112,26},{},held.units(14)).id;
+        f.dragX=200;f.dragY=112;f.jolt=F(sign);
+        held.run(f,nullptr,0);audit(held);
+        expect(held.b[0].v.y>-20&&fabsf(held.b[0].v.x)<10,"held grip");
+    }
+    puts("PASS 3D gravity left and right, single jolt, grip, ice and liquid displacement");
+}
+static void followHand(){
+    for(int mode=0;mode<4;mode++)for(int step:{2,4,6}){
+        bool grip=mode&1,fast=mode<2;
+        Frame f=init();f.dt=.01f*step;
+        if(fast){f.fast=1;f.depth=36;f.spacing=7;f.loops=2;}
+        Sim s(1080,432,f.depth,f.spacing);
+        Ledge shelf={50,1040,285,0,f.depth,50,990,1};
+        s.lattice({130,272,1},{764,13,f.depth-4},false);
+        for(int i=0;i<8;i++)s.run(f,&shelf,1);
+        if(grip)f.grab=s.ball({175,270,f.depth*.5f},{},s.units(15)).id;
+        F mean=0,peak=0,finish=0;
+        for(int i=0;i<=144/step;i++){
+            F time=step*i*.01f;
+            f.x=f.dragX=time<.6f?175+860*time:time<1.2f?691-710*(time-.6f):265;
+            f.y=281;f.dragY=270;
+            s.run(f,&shelf,1);audit(s);
+            if(!i)continue;
+            expect(s.b.size()==1,"hand contact dropped or duplicated");
+            finish=fabsf(s.b[0].x.x-f.x);peak=max(peak,finish);mean+=finish;
+            if(step*i==66)expect(s.b[0].v.x<-550,"late hand reversal");
+        }
+        mean/=144/step;
+        expect(mean<2&&peak<22&&finish<1&&fabsf(s.b[0].v.x)<4,"3D hand tracking and braking");
+        printf("hand fast %d held %d frame %dms mean %.2f peak %.2f stop %.2f\n",int(fast),int(grip),10*step,mean,peak,finish);
+    }
+    puts("PASS 3D follow, reverse and stop, 2 quality modes, rolling and held, 20/40/60 ms");
+}
 int main(){
+    followHand();
+    motionInput();
+    weatherSwitches();
     movingWindows();
     verifyBands();
     crossScreens();

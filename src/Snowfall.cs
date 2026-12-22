@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("15.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("15.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("16.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("16.0.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -378,6 +378,7 @@ partial class Drift : FrameworkElement {
     double heatScale=1,thaw=1,dayLength=21,stormLength=14,windSpeed=1,airCount=1,flowSpeed=260;
     double maxRadius=43;
     bool allowMerge=true;
+    bool allowWater=true,allowSun=true,allowStorm=true;
     public void Configure(){
         double oldDay=dayLength,oldStorm=stormLength;
         Count=options["flakes"];fallSpeed=options.Scale("fall");flakeSize=options.Scale("size");
@@ -387,23 +388,30 @@ partial class Drift : FrameworkElement {
         windSpeed=options.Scale("wind");airCount=options.Scale("powder");
         stormRadius=Limit(w*.135,92,215)*options.Scale("width");
         gravityScale=options.Scale("gravity");resistance=options.Scale("friction");
-        world.Gravity=Vec(0,Gravity*gravityScale);
+        if(!options.Is("motion"))motion=MotionFrame.Level;
+        world.Gravity=Vec(Gravity*gravityScale*motion.side,Gravity*gravityScale*motion.down);
         shatter=options.Scale("strength");allowMerge=options.Is("merge");
         maxRadius=options["maxRadius"];thaw=options.Scale("thaw");heatScale=options.Scale("heat");
         flowSpeed=options["flow"];
+        bool hadWeather=allowSun||allowStorm;
+        if(allowWater&&!options.Is("water"))ClearWater();
+        allowWater=options.Is("water");allowSun=options.Is("sun");allowStorm=options.Is("storm");
+        if(!allowStorm)focusDelay=-1;
         if(sunAge<oldDay){
             sunAge*=dayLength/oldDay;
-            nextStorm=dayLength-sunAge+options["calm"];
+            nextWeather=dayLength-sunAge+options["calm"];
         }else if(stormAge<oldStorm+.4){
             stormAge*=stormLength/oldStorm;
             untilSun=stormLength+.4-stormAge;
         }else{
             sunAge=1000;
-            if(calm!=options["calm"])nextStorm=Math.Max(0,nextStorm+options["calm"]-calm);
+            if(calm!=options["calm"])nextWeather=Math.Max(0,nextWeather+options["calm"]-calm);
         }
         calm=options["calm"];
-        if(previous&&!Automatic)StopWeather();
-        if(!previous&&Automatic&&sunAge>=dayLength&&stormAge>stormLength)nextStorm=calm;
+        if((previous&&!Automatic)||(!allowSun&&sunAge<dayLength)||
+           (!allowStorm&&!double.IsInfinity(untilSun)))StopWeather();
+        if((!previous||!hadWeather)&&Automatic&&sunAge>=dayLength&&stormAge>stormLength)nextWeather=calm;
+        UpdateSun();
         Adjust(floor);foreach(var shelf in windows.Values)Adjust(shelf);
         foreach(var shelf in inputs.Values)Adjust(shelf);
         if(rim!=null)Adjust(rim);
@@ -423,7 +431,8 @@ partial class Drift : FrameworkElement {
         }
         return s;
     }
-    internal string WeatherName{get{return focusDelay>=0?"準備降暴雪":sunAge<dayLength?"晴天":stormAge<stormLength?"暴風雪":"一般飄雪";}}
+    internal string WeatherName{get{return focusDelay>=0?"準備降暴雪":sunAge<dayLength?
+        (sunAge<dayLength*.16?"日出":sunAge>dayLength*.84?"日落":"晴天"):stormAge<stormLength?"暴風雪":"一般飄雪";}}
     internal void StormHere(){focusDelay=-1;StartStorm(w*.48,h*.73);}
     readonly Dictionary<IntPtr,Shelf> windows=new Dictionary<IntPtr,Shelf>();
     readonly List<Shelf> edges=new List<Shelf>();
@@ -941,7 +950,7 @@ partial class Drift : FrameworkElement {
     public bool Active{
         get{
             if(InVolume)return true;
-            if(held!=null||gust>.01||fragments.Count>0||driven!=null)return true;
+            if(held!=null||gust>.01||sunAge<dayLength||fragments.Count>0||driven!=null)return true;
             foreach(var q in balls)if(q.bed==null||Math.Abs(q.v)>.1||q.blend>0||q.loose>.08)return true;
             return false;
         }
@@ -1079,7 +1088,7 @@ partial class Drift : FrameworkElement {
             if(b.Enabled!=active)b.Enabled=active;
             if(!active)continue;
             q.support=null;q.shock=0;q.wallIn=0;q.route=0;
-            WaterForce(q);
+            if(allowWater)WaterForce(q);
             ApplyRolling(q);
         }
         for(int i=0;i<fragments.Count;i++){
@@ -1227,10 +1236,15 @@ partial class Drift : FrameworkElement {
     }
     // Sunlight replaces all sources of precipitation. A visible wave of
     // thaw moves with the sun, and a shaded area still receives diffuse light.
-    const double Day=21,SunRadius=12.8;
+    const double Day=21,SunRadius=13;
     double calm=5,sunAge=1000,sun,untilSun=double.PositiveInfinity;
-    double SunX{get{return w*.053+w*.894*Limit(sunAge/dayLength,0,1);}}
-    double SunY{get{return Math.Min(h*.2,89)-Math.Min(h*.07,41)*Math.Sin(Math.PI*sunAge/dayLength);}}
+    SolarPath solar;
+    double SunX{get{return solar.position.X;}}
+    double SunY{get{return solar.position.Y;}}
+    void UpdateSun(){
+        solar=SolarPath.At(options,w,h,SunRadius,sunAge/dayLength);
+        sun=allowSun&&sunAge<dayLength?solar.heat:0;
+    }
     double Warmth(double x){
         double t=(x-SunX)/Math.Max(118,w*.21);
         return 1/(1+t*t*1.55);
@@ -1244,8 +1258,9 @@ partial class Drift : FrameworkElement {
         return exposure*exposure;
     }
     public void StartSun(){
+        if(!allowSun)return;
         stormAge=99;untilSun=double.PositiveInfinity;focusDelay=-1;
-        gust=emit=0;squall.Clear();sunAge=0;sun=0;nextStorm=dayLength+calm;
+        gust=emit=0;squall.Clear();sunAge=0;UpdateSun();nextWeather=dayLength+calm;
     }
     static Brush Glow(){
         var gradient=new RadialGradientBrush();
@@ -1255,54 +1270,29 @@ partial class Drift : FrameworkElement {
         gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,161,54),1));
         gradient.Freeze();return gradient;
     }
-    static Brush Disc(){
-        var b=new RadialGradientBrush(){
-            GradientOrigin=new Point(.32,.25),Center=new Point(.39,.33),RadiusX=.69,RadiusY=.70};
-        b.GradientStops.Add(new GradientStop(Color.FromRgb(255,255,240),0));
-        b.GradientStops.Add(new GradientStop(Color.FromRgb(255,238,164),.52));
-        b.GradientStops.Add(new GradientStop(Color.FromRgb(255,193,65),.91));
-        b.GradientStops.Add(new GradientStop(Color.FromRgb(255,218,118),1));
-        b.Freeze();return b;
-    }
-    static readonly Brush glow=Glow(),disc=Disc();
+    static readonly Brush glow=Glow();
     static Pen Stroke(Brush b,double width){
         var p=new Pen(b,width){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
         p.Freeze();return p;
     }
-    static readonly Pen ray=Stroke(Paint(230,255,222,128),2.4);
-    static readonly Pen sunEdge=Stroke(Paint(211,255,242,193),.9);
-    void Sunlight(DrawingContext g){
-        if(sun<=0)return;
-        double cx=SunX,cy=SunY;
-        g.PushOpacity(sun);
-        var center=new Point(cx,cy);
-        double size=66+3*Math.Sin(phase*1.8);
-        g.DrawEllipse(glow,null,center,size,size);
-        for(int j=0;j<12;j++){
-            double angle=phase*.21+j*Math.PI/6,x=Math.Cos(angle),y=Math.Sin(angle);
-            double span=(j%2==0?25:21)+1.1*Math.Sin(phase*2+j);
-            g.DrawLine(ray,new Point(cx+16.7*x,cy+16.7*y),new Point(cx+span*x,cy+span*y));
-        }
-        g.DrawEllipse(disc,sunEdge,center,SunRadius,SunRadius);
-        g.Pop();
-    }
 
     public bool Automatic=true;
     public bool Strong;
-    double gust,stormX,stormY,stormAge=99,nextStorm=5,focusDelay=-1,stormRadius,lean,windPhase;
+    double gust,stormX,stormY,stormAge=99,nextWeather=5,focusDelay=-1,stormRadius,lean,windPhase;
     readonly Random wind=new Random(726);
     readonly List<Flake> squall=new List<Flake>();
     double emit;
     public void StopWeather(){
         stormAge=99;sunAge=1000;sun=0;gust=emit=0;squall.Clear();
-        untilSun=double.PositiveInfinity;focusDelay=-1;nextStorm=calm;
+        untilSun=double.PositiveInfinity;focusDelay=-1;nextWeather=calm;
     }
-    public void TargetStorm(){focusDelay=3;}
+    public void TargetStorm(){if(allowStorm)focusDelay=3;}
     public void StartStorm(double x,double y){
+        if(!allowStorm)return;
         sunAge=1000;sun=0;untilSun=stormLength+.4;stormAge=0;stormX=Limit(x,0,w);stormY=Limit(y,0,h);
         stormRadius=Limit(w*.135,92,215)*options.Scale("width");
         lean=wind.Next(2)==0?-1:1;windPhase=wind.NextDouble()*6.28;
-        nextStorm=double.PositiveInfinity;calm=options["calm"];
+        nextWeather=double.PositiveInfinity;calm=options["calm"];
         wind.NextDouble(); // preserve seeded snowfall distribution across versions
     }
     double Axis(double y){
@@ -1320,16 +1310,19 @@ partial class Drift : FrameworkElement {
     }
     static double Ease(double v){v=Limit(v,0,1);return v*v*(3-2*v);}
     void Weather(double dt,double mx,double my){
-        nextStorm-=dt;stormAge+=dt;sunAge+=dt;untilSun-=dt;
+        nextWeather-=dt;stormAge+=dt;sunAge+=dt;untilSun-=dt;
         if(focusDelay>=0){
             focusDelay-=dt;
             if(focusDelay<0)StartStorm(mx,my);
-        }else if(untilSun<=0){StartSun();}
-        else if(Automatic&&nextStorm<=0){
-            StartStorm(w*(.16+.68*wind.NextDouble()),h*.73);
+        }else if(untilSun<=0){
+            if(allowSun)StartSun();else StopWeather();
+        }else if(Automatic&&nextWeather<=0){
+            if(allowStorm)StartStorm(w*(.16+.68*wind.NextDouble()),h*.73);
+            else if(allowSun)StartSun();
+            else nextWeather=calm;
         }
-        sun=Ease(sunAge/1.8)*Ease((dayLength-sunAge)/2.3);
-        gust=Ease(stormAge/2.3)*Ease((stormLength-stormAge)/3)*(Strong?1.35:1);
+        if(sunAge<dayLength)UpdateSun();else sun=0;
+        gust=allowStorm?Ease(stormAge/2.3)*Ease((stormLength-stormAge)/3)*(Strong?1.35:1):0;
         emit+=gust*dt*(Count<60?25:54);
         while(emit>=1){
             emit--;
@@ -1535,7 +1528,11 @@ partial class Drift : FrameworkElement {
         g.Pop();g.Pop();
         g.DrawGeometry(light,null,shape);
         if(sun>.02){
-            g.PushOpacity(sun*Warmth(q.x));g.DrawGeometry(sunTint,null,shape);g.Pop();
+            var lightDir=new Vector(SunX-q.x,SunY-y);
+            if(lightDir.LengthSquared>1)lightDir.Normalize();
+            g.PushClip(shape);g.PushOpacity(solar.visibility);
+            g.DrawEllipse(SolarLight.Get(solar.low).snow,null,new Point(lightDir.X*r,lightDir.Y*r),r*1.85,r*1.85);
+            g.Pop();g.Pop();
             double heat=sun*DirectHeat(q);
             if(heat>.01){
                 // A warm patch follows the sun-facing side of the snow.
@@ -1555,6 +1552,8 @@ partial class Drift : FrameworkElement {
     readonly SnowLink link;
     public Drift(double width,double height,Tuning values=null,SnowLink connection=null){
         link=connection;
+        Loaded+=delegate{presentLive=true;};
+        Unloaded+=delegate{presentLive=false;};
         options=values??new Tuning();
         enableDesktop=values!=null;
         w=width; h=height;floor=new Shelf(w,h){ground=true};SetupWorld();SetUpWater();Configure();
@@ -1574,7 +1573,7 @@ partial class Drift : FrameworkElement {
         phase+=dt;Weather(InVolume?WeatherInterval():dt,mx,my);Sweep(dt);
         for(int i=0;i<Count;i++)Fall(flakes[i],dt);
         if(InVolume)VolumeStep(dt,mx,my);
-        else{Physics(dt,mx,my);Flow(dt);}
+        else{Physics(dt,mx,my);if(allowWater)Flow(dt);}
         InvalidateVisual();
     }
     internal void Enter(Flight shot){
@@ -1600,7 +1599,7 @@ partial class Drift : FrameworkElement {
     void Fall(Flake f,double dt){
         double old=f.y;
         f.y+=dt*f.v*fallSpeed;
-        f.x+=dt*(Breeze(f.x,f.y)*.58+6*Math.Sin(phase*.52)+11*Math.Sin(phase*1.4+f.t));
+        f.x+=dt*(Breeze(f.x,f.y)*.58+6*Math.Sin(phase*.52)+11*Math.Sin(phase*1.4+f.t)+motion.side*f.v*1.35);
         if(f.x<0)f.x+=w; if(f.x>w)f.x-=w;
         Shelf contact=null;
         if(f.r>1.06){
@@ -1647,7 +1646,6 @@ partial class Drift : FrameworkElement {
         brush.GradientStops.Add(new GradientStop(Color.FromArgb(57,134,145,162),1));
         brush.Freeze();return brush;
     }
-    static readonly Brush sunTint=Paint(35,255,198,83);
     static readonly Pen crest=new Pen(Paint(110,255,255,255),.65);
     void ShelfArt(DrawingContext g,Shelf s){
         var snow=new StreamGeometry();
@@ -1677,10 +1675,7 @@ partial class Drift : FrameworkElement {
             g.DrawGeometry(powder,null,snow);
             g.DrawGeometry(bankLight,high>2?crest:null,snow);
             if(s==floor)WetSnow(g,snow);
-            if(sun>.02){
-                g.PushOpacity(sun*(.25+.75*Warmth(s.x+s.w*.5)));
-                g.DrawGeometry(sunTint,null,snow);g.Pop();
-            }
+            SunOnBank(g,s,snow);
             foreach(var q in balls)if(q.bed==s&&q.load>.08&&Shown(q)){
                 g.PushClip(snow);g.PushOpacity(q.load);
                 g.DrawEllipse(contactShade,null,new Point(q.x,Surface(s,q.x,0)),q.r*.85,q.r*.21);
@@ -1703,7 +1698,7 @@ partial class Drift : FrameworkElement {
         DrawWeather(g);
         }
         if(InVolume){Render3(g);return;}
-        DrawWater(g);
+        if(allowWater)DrawWater(g);
         foreach(var q in balls){
             if(!Shown(q)||q.bed==null)continue;
             Lump(g,q);
@@ -1712,7 +1707,7 @@ partial class Drift : FrameworkElement {
         foreach(var q in balls)if(q.bed==null)Lump(g,q);
         DrawFragments(g);
         if(panelMask!=null)g.PushClip(panelMask);
-        DrawPools(g);
+        if(allowWater)DrawPools(g);
         foreach(var s in edges)foreach(var part in s.pieces){
             g.PushClip(new RectangleGeometry(part));ShelfArt(g,s);g.Pop();
         }
@@ -1721,7 +1716,7 @@ partial class Drift : FrameworkElement {
             else foreach(var part in rim.pieces){g.PushClip(new RectangleGeometry(part));ShelfArt(g,rim);g.Pop();}
         }
         if(panelMask!=null)g.Pop();
-        if(OutletHeight>0){g.Pop();DrawOutlets(g);}
+        if(OutletHeight>0){g.Pop();if(allowWater)DrawOutlets(g);}
     }
 
     void Mature(){
@@ -2057,6 +2052,8 @@ partial class Drift : FrameworkElement {
             }
         }
         TestSolarPickup();
+        TestWeatherSwitches();
+        VerifyMotion();
         TestContact();
         TestWaterPhysics();
         TestWater();
@@ -2064,6 +2061,8 @@ partial class Drift : FrameworkElement {
         VerifyDesktop();VolumeLab.Verify();VerifyLinks();
         var deskPreview=new WeatherDesk(new Tuning(),delegate{},delegate(string name){});
         deskPreview.VerifySwitch();
+        deskPreview.VerifyWeatherControls();
+        deskPreview.VerifyTiltControls();
         for(int page=0;page<6;page++)deskPreview.Snapshot(page,"panel"+page+".png");
         deskPreview.VerifyLinkLayout();
         deskPreview.Close();
@@ -2146,19 +2145,29 @@ class Snow : Window {
     }
     readonly F.ToolStripMenuItem play=new F.ToolStripMenuItem("左鍵撿起雪球"){Checked=true,CheckOnClick=true};
     readonly Tuning settings=Tuning.Read(Tuning.Location);
+    readonly MotionInput motionInput=new MotionInput();
+    F.ToolStripMenuItem motionMenu;
+    F.ToolStripItem shakeMenu;
     WeatherDesk panel;
     VolumeLab lab;
     F.ToolStripMenuItem pauseMenu,previewMenu,autoMenu,strongMenu,lightMenu,volumeMenu;
+    F.ToolStripItem sunnyNow,aimNow;
+    readonly Dictionary<string,F.ToolStripMenuItem> weatherMenus=new Dictionary<string,F.ToolStripMenuItem>();
     double saveAt=double.PositiveInfinity;
     Rect clipped=Rect.Empty;
     void PublishSettings(){
         play.Checked=settings.Is("pickup");previewMenu.Checked=settings.Is("preview");
         taskPreview.paused=paused||!previewMenu.Checked;
         autoMenu.Checked=settings.Is("auto");strongMenu.Checked=settings.Is("strong");
+        foreach(var pair in weatherMenus)pair.Value.Checked=settings.Is(pair.Key);
+        sunnyNow.Enabled=settings.Is("sun");aimNow.Enabled=strongMenu.Enabled=settings.Is("storm");
         lightMenu.Checked=settings["flakes"]==32;
         volumeMenu.Checked=settings.Is("volume");
+        motionMenu.Checked=settings.Is("motion");
+        shakeMenu.Enabled=motionMenu.Checked&&!paused;
+        motionInput.Enable(shakeMenu.Enabled,settings.Scale("sensitivity"));
         if(!volumeMenu.Checked&&lab!=null)lab.Close();
-        if(panel!=null)panel.SyncMode();
+        if(panel!=null){panel.SyncMode();panel.State(drift.WeatherName,paused);}
         pauseMenu.Text=paused?"繼續飄雪":"暫停飄雪";
         if(!play.Checked){drift.Release();grip.Hide();}
     }
@@ -2185,7 +2194,7 @@ class Snow : Window {
     }
     void OpenDesk(int[] restore=null,bool pairing=false){
         if(panel==null){
-            panel=new WeatherDesk(settings,Changed,Command,network);
+            panel=new WeatherDesk(settings,Changed,Command,network,motionInput);
             if(pairing)panel.SelectPage(5);
             if(restore!=null){
                 panel.ShowActivated=false;
@@ -2206,6 +2215,8 @@ class Snow : Window {
         }
     }
     void Command(string command){
+        if((command=="放晴"&&!settings.Is("sun"))||
+           ((command=="暴風雪"||command=="aim")&&!settings.Is("storm")))return;
         if(command=="trial"){if(!paused)drift.TestThrow();return;}
         if(command=="lab"){
             if(!settings.Is("volume")||!drift.InVolume)return;
@@ -2274,6 +2285,10 @@ class Snow : Window {
         volumeMenu=new F.ToolStripMenuItem("3D 模擬"){CheckOnClick=true};
         volumeMenu.Click+=delegate{MenuChange("volume",volumeMenu.Checked?1:0);};
         menu.Items.Add(volumeMenu);
+        motionMenu=new F.ToolStripMenuItem("體感重力"){CheckOnClick=true};
+        motionMenu.Click+=delegate{MenuChange("motion",motionMenu.Checked?1:0);};
+        menu.Items.Add(motionMenu);
+        shakeMenu=menu.Items.Add("搖一下",null,delegate{motionInput.Shake();});
         menu.Items.Add(new F.ToolStripSeparator());
         previewMenu=new F.ToolStripMenuItem("辨識工作列預覽邊緣"){CheckOnClick=true};
         previewMenu.Click+=delegate{MenuChange("preview",previewMenu.Checked?1:0);};
@@ -2285,10 +2300,15 @@ class Snow : Window {
         lightMenu=new F.ToolStripMenuItem("稀疏") {CheckOnClick=true};
         lightMenu.Click+=delegate{MenuChange("flakes",lightMenu.Checked?32:84);};menu.Items.Add(lightMenu);
         menu.Items.Add(new F.ToolStripSeparator());
-        autoMenu=new F.ToolStripMenuItem("自動輪替暴風雪與晴天"){CheckOnClick=true};
+        foreach(string key in new[]{"sun","water","storm"}){
+            var item=new F.ToolStripMenuItem(key=="sun"?"太陽":key=="water"?"融水":"暴風雪"){CheckOnClick=true};
+            weatherMenus.Add(key,item);menu.Items.Add(item);
+            item.Click+=delegate{MenuChange(key,item.Checked?1:0);};
+        }
+        autoMenu=new F.ToolStripMenuItem("自動輪替天氣"){CheckOnClick=true};
         autoMenu.Click+=delegate{MenuChange("auto",autoMenu.Checked?1:0);};menu.Items.Add(autoMenu);
-        menu.Items.Add("立即放晴",null,delegate{Command("放晴");});
-        menu.Items.Add("在游標附近降暴雪（3 秒後）",null,delegate{Command("aim");});
+        sunnyNow=menu.Items.Add("立即放晴",null,delegate{Command("放晴");});
+        aimNow=menu.Items.Add("在游標附近降暴雪（3 秒後）",null,delegate{Command("aim");});
         strongMenu=new F.ToolStripMenuItem("強烈暴風雪"){CheckOnClick=true};
         strongMenu.Click+=delegate{MenuChange("strong",strongMenu.Checked?1:0);};menu.Items.Add(strongMenu);
         PublishSettings();
@@ -2296,7 +2316,7 @@ class Snow : Window {
         menu.Items.Add("重新鋪雪",null,delegate{ResizeArea();});
         menu.Items.Add("結束飄雪",null,delegate{Close();});
         tray.ContextMenuStrip=menu;tray.Text="Snowfall · Ctrl + Alt + Shift + S 開關飄雪";tray.Visible=true;
-        Closed+=delegate{taskPreview.closed=true;closing=true;timer.Stop();drift.CloseVolume();network.Dispose();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
+        Closed+=delegate{taskPreview.closed=true;closing=true;timer.Stop();motionInput.Enable(false,1);drift.CloseVolume();network.Dispose();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
         if(restore!=null){
             ContentRendered+=delegate{
                 if(restore==null)return;
@@ -2320,11 +2340,18 @@ class Snow : Window {
             if(area!=SystemParameters.WorkArea)ResizeArea();
             PositionSnow();var p=F.Cursor.Position;var m=PointFromScreen(new Point(p.X,p.Y));
             ProtectPanel();
+            if(settings.Is("motion")){
+                var tilt=motionInput.ReadFrame();
+                drift.Motion(tilt);
+                if(lab!=null)lab.Motion(tilt);
+                if(panel!=null)panel.MotionStatus();
+            }
             if(drift.held==null&&clipped.Contains(m))m=new Point(-1000,-1000);
             double now=watch.Elapsed.TotalSeconds;
+            if(drift.InVolume&&drift.held!=null)Sample();
             drift.Step(Math.Max(.001,Math.Min(.08,now-previous)),m.X,m.Y);previous=now;Aim(m);
             network.Flush();
-            if(panel!=null)panel.State(drift.WeatherName,false);
+            if(panel!=null){panel.State(drift.WeatherName,false);panel.SunPosition(drift.DayProgress);}
             var interval=TimeSpan.FromMilliseconds(drift.Active?15:31);
             if(timer.Interval!=interval)timer.Interval=interval;
         };
@@ -2433,7 +2460,7 @@ partial class Drift {
         // by the available shear force, preserving skids on sudden reversals.
         double slip=v-r*b.AngularVelocity;
         double inverse=1/b.Mass+(r/Scale)*(r/Scale)/Math.Max(1e-10,b.Inertia);
-        double cap=b.Mass*Gravity*gravityScale*FixedDt*(pushing?1.45:.94);
+        double cap=b.Mass*Gravity*gravityScale*motion.down*FixedDt*(pushing?1.45:.94);
         double impulse=Limit(-slip/inverse,-cap,cap);
         b.ApplyLinearImpulse(Vec(impulse*tx,impulse*ty),b.Position+Vec(-ty*r,tx*r));
         double accel=0;
@@ -2446,7 +2473,7 @@ partial class Drift {
             accel=handDirection*Limit(handDirection*demand,0,max);
         }
         double drag=(pushing?36:125)+Math.Abs(v)*(pushing?.3:1.35)+.00175*v*v;
-        double potential=v+FixedDt*(accel+Gravity*gravityScale*ty);
+        double potential=v+FixedDt*(accel+Gravity*gravityScale*(motion.down*ty+motion.side*tx));
         accel-=Limit(potential/FixedDt,-drag*resistance,drag*resistance);
         // Put the pushing force above centre according to the actual moment
         // of inertia instead of overwriting the solver's angular velocity.
@@ -2498,20 +2525,28 @@ sealed class Tuning {
         new Option(0,"settle","積雪速度","設為 0% 可只看飄雪",0,300,5,100,"%"),
         new Option(0,"height","積雪上限","調整一般視窗與桌面可堆積的高度",8,120,2,64," px"),
         new Option(0,"preview","工作列預覽積雪","偵測滑鼠停留時出現的預覽視窗",0,1,1,1,"switch"),
-        new Option(1,"auto","自動輪替天氣","依序經過飄雪、暴風雪與晴天",0,1,1,1,"switch"),
+        new Option(1,"storm","暴風雪","關閉會立即停風，自動輪替時也會跳過暴風雪",0,1,1,1,"switch"),
+        new Option(1,"auto","自動輪替天氣","只輪替已開啟的天氣，關閉後可用下方按鈕手動切換",0,1,1,1,"switch"),
         new Option(1,"stormTime","暴風雪時長","控制每一場暴風雪的持續時間",5,60,1,14," 秒"),
-        new Option(1,"calm","一般飄雪時長","放晴結束後到下一場暴風雪的間隔",1,90,1,5," 秒"),
+        new Option(1,"calm","一般飄雪時長","每一輪天氣開始前的飄雪時間",1,90,1,5," 秒"),
         new Option(1,"wind","陣風速度","調整風帶裡斜飛的雪粉，不加快積雪",20,250,5,100,"%"),
         new Option(1,"powder","飛雪密度","調整風帶內的視覺密度，不加快積雪",10,220,5,100,"%"),
         new Option(1,"width","風帶寬度","調整暴風雪影響的範圍",35,240,5,100,"%"),
         new Option(1,"strong","強烈暴風雪","同時增強風勢與局部降雪量",0,1,1,0,"switch"),
-        new Option(2,"day","晴天時長","太陽橫越畫面所需的時間",6,90,1,21," 秒"),
-        new Option(2,"thaw","融雪速度","控制雪堆與雪球融成水的速度",15,300,5,100,"%"),
+        new Option(2,"sun","太陽","關閉後停止日照與加熱",0,1,1,1,"switch"),
+        new Option(2,"water","融水","關閉後清除積水，雪仍會消融",0,1,1,1,"switch"),
+        new Option(2,"rise","日出位置","從螢幕左緣算起，調高可向右移",2,98,1,8,"%"),
+        new Option(2,"set","日落位置","小於日出位置時，太陽由右向左走",2,98,1,92,"%"),
+        new Option(2,"noon","正午高度","從螢幕底部往上量的最高點",35,96,1,91,"%"),
+        new Option(2,"day","晴天時長","從日出到日落的時間",6,90,1,21," 秒"),
+        new Option(2,"thaw","融雪速度","調整日照下雪堆與雪球消融的速度",15,300,5,100,"%"),
         new Option(2,"heat","靠近太陽加熱","拿起雪球靠近太陽時的額外熱度",0,300,5,100,"%"),
         new Option(2,"drops","水滴大小","調整融水聚成水滴的大小",50,180,5,100,"%"),
         new Option(2,"flow","排水速度","積水沿雪面流動，從兩側底角排出",70,650,10,260," px/s"),
         new Option(2,"depth","水面高度上限","僅二維模式限制底部可見的水深",4,40,1,18," px"),
         new Option(2,"alpha","融水不透明度","降低水滴與水流對畫面的遮擋",0,100,5,85,"%"),
+        new Option(3,"motion","體感重力","使用加速度計感應傾斜與晃動，也能手動控制",0,1,1,0,"switch"),
+        new Option(3,"sensitivity","體感靈敏度","控制感測反應與「搖一下」的力度",40,200,5,100,"%"),
         new Option(3,"pickup","左鍵撿起雪球","按住拖曳，放開就能丟出",0,1,1,1,"switch"),
         new Option(3,"gravity","重力","調整雪球、碎雪和水滴的下落加速度",30,230,5,100,"%"),
         new Option(3,"friction","滾動阻力","數值越高，雪球越快停下來",20,260,5,100,"%"),
@@ -2591,6 +2626,13 @@ partial class Drift {
         // A very shallow crown drains the bare desktop to its nearer end.
         for(int i=0;i<=NWater;i++)slope[i]=Math.Tanh((i-NWater*.5)/2.6);
     }
+    void ClearWater(){
+        beads.Clear();dried.Clear();drops.Clear();outlets.Clear();
+        foreach(var buffer in new[]{pond,soaked,seep,height,capillary,head,velocity,transfer,drain,waterDepth,excludedDepth})
+            Array.Clear(buffer,0,buffer.Length);
+        generated=west=east=tailLeft=tailRight=0;
+        dripCount=caughtDrops=splashes=0;
+    }
     double InTransit(){
         double total=0;
         foreach(var b in beads.Values)total+=b.amount;
@@ -2647,13 +2689,14 @@ partial class Drift {
         }
     }
     void MeltOn(Shelf shelf,double x,double amount){
-        if(amount<=0)return;
+        if(!allowWater||amount<=0)return;
         generated+=amount;
         bool hidden=shelf.input&&(!visible||shelf!=rim)||!shelf.Open(x);
         if(shelf==floor||hidden||x<0||x>w){Pool(x,amount);return;}
         Collect(x,shelf.y+1.5,amount,false);
     }
     void MeltOrb(Orb q,double volume){
+        if(!allowWater)return;
         generated+=volume;
         if(q.bed==floor||!Shown(q)||q.y+q.r>=h-2){Pool(q.x,volume);return;}
         Collect(q.x,Math.Max(0,q.y+Math.Max(1,q.r)),volume,true);
@@ -2715,7 +2758,8 @@ partial class Drift {
         }
         for(int i=drops.Count-1;i>=0;i--){
             var d=drops[i];double from=d.y;
-            d.vy=Math.Min(920,d.vy+dt*Gravity*gravityScale*.87);
+            d.vy=Math.Min(920,d.vy+dt*Gravity*gravityScale*motion.down*.87);
+            d.vx+=dt*Gravity*gravityScale*motion.side*.87;
             d.y+=dt*d.vy;d.x=Limit(d.x+dt*d.vx,0,w);
             int index=(int)Math.Round(d.x/dxWater);
             double nearest=h-height[index]-Math.Min(options["depth"],pond[index]/liquidUnit);
@@ -2744,7 +2788,7 @@ partial class Drift {
         // Finite-volume shallow-water update. Gravity responds to the
         // difference in total water level, not to the water depth alone.
         // Two adjacent faces cannot spend more than their donor contains.
-        double limit=flowSpeed*1.34,gravity=Gravity*gravityScale;
+        double limit=flowSpeed*1.34,gravity=Gravity*gravityScale*motion.down;
         int steps=Math.Max(1,(int)Math.Ceiling(dt*Math.Max(180,(limit+Math.Sqrt(48*gravity))/(dxWater*.45))));
         double t=dt/steps,ratio=t/dxWater,lOut=0,rOut=0;
         double relax=1-Math.Exp(-t*4.6),slow=ratio*flowSpeed*.32;
@@ -2768,6 +2812,7 @@ partial class Drift {
                 double friction=relax/(1+.32*Math.Min(6,depth));
                 double v=velocity[j]+(drain[j]-velocity[j])*friction;
                 v+=gravity*ratio*(head[a]-head[b]);
+                v+=Gravity*gravityScale*motion.side*t;
                 int source=v>0?a:b,target=v>0?b:a;
                 double available=Math.Min(pond[source],(head[source]-height[target])*liquidUnit);
                 if(available<=0){
@@ -2887,12 +2932,12 @@ partial class Drift {
             // Reflections follow real ripples and the sun's horizontal position.
             for(int j=start+1;j<end;j++){
                 double x=j*dxWater,y=h-height[j]-waterDepth[j];
-                double focus=sun*Limit(1-Math.Abs(x-SunX)/55,0,1);
+                double focus=sunAge<dayLength?solar.visibility*Limit(1-Math.Abs(x-SunX)/(42+34*solar.low),0,1):0;
                 double slopeY=height[j+1]+waterDepth[j+1]-height[j]-waterDepth[j];
                 if(waterDepth[j]<1||Math.Abs(slopeY)>1.5)continue;
                 double rough=Limit(Math.Abs(velocity[j]-velocity[j+1])*.016,0,1);
                 if(focus+rough<.2)continue;
-                var glint=glints[(int)Math.Min(3,3.99*(.8*focus+rough))];
+                var glint=focus>.58?SolarLight.Get(solar.low).reflection:glints[(int)Math.Min(3,3.99*(.8*focus+rough))];
                 g.DrawLine(glint,new Point(x,y+.2),new Point(x+dxWater*.9,y+.2-slopeY*.9));
             }
             start=end+1;
@@ -2903,6 +2948,20 @@ partial class Drift {
 // Fixed templates only. The preferences file contains bounded integers, never XAML.
 sealed partial class WeatherDesk : Window {
     const string ResourcesMarkup=@"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+<Style TargetType='ScrollBar'>
+ <Setter Property='Width' Value='11'/><Setter Property='Margin' Value='5,3,0,3'/>
+ <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>
+  <Border Background='#14263A' CornerRadius='5'>
+   <Track x:Name='PART_Track' Orientation='Vertical' IsDirectionReversed='True'>
+    <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False' Opacity='0'/></Track.DecreaseRepeatButton>
+    <Track.Thumb><Thumb MinHeight='24'><Thumb.Template><ControlTemplate TargetType='Thumb'>
+      <Border Background='#4A6D86' CornerRadius='5' Margin='2,1'/>
+    </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+    <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False' Opacity='0'/></Track.IncreaseRepeatButton>
+   </Track>
+  </Border>
+ </ControlTemplate></Setter.Value></Setter>
+</Style>
 <Style TargetType='Button'>
  <Setter Property='Foreground' Value='#DBE9F7'/><Setter Property='Background' Value='#20334B'/>
  <Setter Property='BorderThickness' Value='0'/><Setter Property='Padding' Value='14,6'/>
@@ -3030,8 +3089,9 @@ sealed partial class WeatherDesk : Window {
     static void NameControl(FrameworkElement control,string name,string note){
         AutomationProperties.SetName(control,name);AutomationProperties.SetHelpText(control,note);control.ToolTip=note;
     }
-    public WeatherDesk(Tuning settings,Action onChange,Action<string> onAction,SnowLink network=null){
+    public WeatherDesk(Tuning settings,Action onChange,Action<string> onAction,SnowLink network=null,MotionInput input=null){
         model=settings;changed=onChange;action=onAction;
+        tiltInput=input??new MotionInput();
         link=network;
         Title="Snowfall 控制中心";Background=Ink("#101C2C");WindowStartupLocation=WindowStartupLocation.CenterScreen;
         FontFamily=new FontFamily("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");FontSize=14;UseLayoutRounding=true;
@@ -3048,7 +3108,7 @@ sealed partial class WeatherDesk : Window {
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
         brand.Children.Add(word);brand.Children.Add(Text("控制中心",13,"#93ACC4",false));
-        var build=Text("v15.0.1",11,"#82C9D1",true);
+        var build=Text("v16.0.0",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
@@ -3100,14 +3160,17 @@ sealed partial class WeatherDesk : Window {
         var labels=new C.StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(heading);
         labels.Children.Add(particleCount);cap.Children.Add(labels);
         DockIn(area,Line(),C.Dock.Top);
+        BuildWeatherStrip();DockIn(area,weatherStrip,C.Dock.Top);
         var footer=new C.DockPanel{Height=70};
         var group=Row();
         int z=0;
         foreach(string label in new[]{"飄雪","暴風雪","放晴"}){
             string name=label;var b=Button(name);b.Height=36;
+            if(z==1)stormNow=b;
+            if(z==2)sunNow=b;
             b.Margin=new Thickness(7,0,0,0);
             var face=Row();
-            face.Children.Add(NavSymbol(z==2?"M10 0 V2 M10 18 V20 M0 10 H2 M18 10 H20 M3 3 L4.5 4.5 M15.5 15.5 L17 17 M3 17 L4.5 15.5 M15.5 4.5 L17 3 M10 5 A5 5 0 1 0 10 15 A5 5 0 1 0 10 5":icons[z],z==2?"#FFDA8E":"#93DDE8",17));
+            face.Children.Add(NavSymbol(z==2?sunSymbol:icons[z],z==2?"#FFDA8E":"#93DDE8",17));
             var t=Text(name,13,z==2?"#FFE0A4":"#CEEBF4",true);t.Margin=new Thickness(7,0,0,0);face.Children.Add(t);b.Content=face;
             if(z==2)b.Background=Ink("#40352C");
             b.Click+=delegate{action(name);};group.Children.Add(b);z++;
@@ -3120,7 +3183,8 @@ sealed partial class WeatherDesk : Window {
         SelectPage(0);
     }
     void AddSetting(Tuning.Option option){
-        var panel=new C.Grid{MinHeight=page==0?67:58,Margin=new Thickness(0,0,0,0)};
+        var panel=new C.Grid{MinHeight=page==0?58:56,Margin=new Thickness(0,0,0,0)};
+        weatherRows[option.key]=panel;
         panel.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(1.18,GridUnitType.Star)});
         panel.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         panel.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(96)});
@@ -3141,6 +3205,7 @@ sealed partial class WeatherDesk : Window {
                 box.Click+=delegate{SetMode(box.IsChecked==true);};
             }else box.Click+=delegate{
                 model.Set(option.key,box.IsChecked==true?1:0);changed();
+                if(option.key=="motion"||option.key=="auto")SyncMode();
                 if(option.key=="smooth3")RefreshPage();
             };
             C.Grid.SetColumn(box,2);panel.Children.Add(box);
@@ -3154,7 +3219,11 @@ sealed partial class WeatherDesk : Window {
             var display=new C.Border{Background=Ink("#183444"),CornerRadius=new CornerRadius(6),Child=amount,Height=29,Width=79,
                 HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,2,0)};
             NameControl(slider,option.title,option.hint);
-            slider.ValueChanged+=delegate{model.Set(option.key,(int)Math.Round(slider.Value));amount.Text=model[option.key]+option.unit;changed();};
+            slider.ValueChanged+=delegate{
+                model.Set(option.key,(int)Math.Round(slider.Value));amount.Text=model[option.key]+option.unit;
+                if(page==2)trajectory.InvalidateVisual();
+                changed();
+            };
             C.Grid.SetColumn(slider,1);panel.Children.Add(slider);
             C.Grid.SetColumn(display,2);panel.Children.Add(display);
         }
@@ -3174,11 +3243,14 @@ sealed partial class WeatherDesk : Window {
             var t=Text(titles[k],14,selected?"#9EECE8":"#B6CADD",selected);
             t.Margin=new Thickness(13,0,0,0);view.Children.Add(t);nav[k].Content=view;
         }
-        rows.Children.Clear();pageSwitch=null;
+        rows.Children.Clear();weatherRows.Clear();pageSwitch=null;
+        weatherStrip.Visibility=page<=2?Visibility.Visible:Visibility.Collapsed;
+        if(page==2)rows.Children.Add(trajectory);
         if(page==5)ShowLink();
-        foreach(var option in Tuning.Options)if(option.page==page){
+        foreach(var option in Tuning.Options)if(option.page==page&&!weatherSwitches.ContainsKey(option.key)){
             if(rows.Children.Count>0)rows.Children.Add(Line());
             AddSetting(option);
+            if(option.key=="motion")AddMotionControls();
         }
         scroller.ScrollToTop();
         SyncMode();
@@ -3187,6 +3259,8 @@ sealed partial class WeatherDesk : Window {
         model.Set("volume",active?1:0);SyncMode();changed();
     }
     public void SyncMode(){
+        SyncWeather();
+        MotionStatus();
         bool active=model.Is("volume");
         modeSwitch.IsChecked=active;
         if(pageSwitch!=null)pageSwitch.IsChecked=active;
@@ -3215,9 +3289,10 @@ sealed partial class WeatherDesk : Window {
     public void VolumeStatus(string status){if(page==4&&model.Is("volume")&&particleCount.Text!=status)particleCount.Text=status;}
     public void SaveStatus(string s){save.Text=s;save.Foreground=Ink(s.Contains("無法")?"#FFB385":"#9AB7CC");}
     public void State(string weather,bool paused){
+        if(tiltPaused!=paused){tiltPaused=paused;MotionStatus();}
         var label=paused?"已暫停":weather;
         if(label!=current.Text){
-            current.Text=label;land.sunny=weather=="晴天";land.storm=weather=="暴風雪";land.InvalidateVisual();
+            current.Text=label;land.sunny=weather=="晴天"||weather=="日出"||weather=="日落";land.storm=weather=="暴風雪";land.InvalidateVisual();
         }
         string msg=paused?"繼續雪景":"暫停雪景";
         if((string)pause.Content!=msg){pause.Content=msg;AutomationProperties.SetName(pause,msg);}
@@ -3486,7 +3561,8 @@ sealed class Volume3 : IDisposable {
         public float dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
         public float sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
         public float x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-        public int loops,grab,merge,mode,reset,drains,gate,fast;
+        public int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
+        public float side,jolt;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Ledge {
@@ -3500,7 +3576,7 @@ sealed class Volume3 : IDisposable {
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Stats {
-        public int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported;
+        public int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported,removed;
         public float time,zmin,zmax,press,energy;
     }
     const string lib="SnowVolume.dll";
@@ -3521,6 +3597,7 @@ sealed class Volume3 : IDisposable {
     public static Frame Settings(Tuning o){
         bool fast=o.Is("smooth3");
         return new Frame{gravity=(float)o.Scale("gravity"),settle=(float)o.Scale("settle"),
+            noWater=1-o["water"],noSun=1-o["sun"],noStorm=1-o["storm"],
             depth=fast?36:o["tank"],spacing=fast?7:o["spacing"],cohesion=(float)o.Scale("stick"),viscosity=(float)o.Scale("viscosity"),
             flow=o["flow"],heat=(float)o.Scale("heat"),melt=(float)o.Scale("thaw"),alpha=(float)o.Scale("alpha"),
             wind=(float)o.Scale("wind"),limit=o["height"],friction=(float)o.Scale("friction"),strength=(float)o.Scale("strength"),
@@ -3551,6 +3628,7 @@ sealed class Volume3 : IDisposable {
     public WriteableBitmap Image {get;private set;}
     readonly SnowLink link;
     readonly Queue<Flight> incoming=new Queue<Flight>();
+    internal Action<Volume3> OnFrame;
     internal void Enter(Flight shot){
         lock(sync){if(!stopped&&incoming.Count<32)incoming.Enqueue(shot);}
     }
@@ -3606,7 +3684,7 @@ sealed class Volume3 : IDisposable {
                     samples[i].gate=Math.Sign(route);
                     samples[i].dt*=ratio;
                     count=snow_run(scene,ref samples[i],strips,strips.Length,faces,faces.Length,out stats);
-                    if(count<0||stats.live+stats.west+stats.east+stats.exported!=stats.added||float.IsNaN(stats.energy))
+                    if(count<0||stats.live+stats.west+stats.east+stats.exported+stats.removed!=stats.added||float.IsNaN(stats.energy))
                         throw new InvalidOperationException("volume state");
                     if(route!=0){
                         int sent=snow_take(scene,exits,exits.Length);
@@ -3625,6 +3703,8 @@ sealed class Volume3 : IDisposable {
                     var swap=buffer;buffer=pixels;pixels=swap;
                     bodies=snapshot;info=stats;ready=true;
                 }
+                var notify=OnFrame;
+                if(notify!=null)notify(this);
             }
         }catch(Exception e){lock(sync){Error=e.Message;stopped=true;}}
         finally{if(scene!=IntPtr.Zero)snow_destroy(scene);signal.Dispose();}
@@ -3637,9 +3717,15 @@ sealed class Volume3 : IDisposable {
                 if(input.spacing!=f.spacing||input.depth!=f.depth||input.mode!=f.mode||(f.reset&1)!=0)motion.Clear();
                 else if(f.mode!=1&&(input.reset&3)==0&&(input.x!=f.x||input.y!=f.y||input.grab!=f.grab||
                                     input.dragX!=f.dragX||input.dragY!=f.dragY)){
-                    if(motion.Count>=MaxStroke-1)motion.RemoveAt(1);
+                    if(motion.Count>=MaxStroke-1){
+                        if(motion[1].jolt!=0&&input.jolt==0)input.jolt=motion[1].jolt;
+                        motion.RemoveAt(1);
+                    }
                     motion.Add(input);
-                }else f.dt=Math.Min(f.fast!=0?.03f:.06f,f.dt+input.dt);
+                }else{
+                    if(f.jolt==0)f.jolt=input.jolt;
+                    f.dt=Math.Min(f.fast!=0?.03f:.06f,f.dt+input.dt);
+                }
                 if((f.reset&1)==0)f.reset|=input.reset;
             }
             input=f;pending=strips;waiting=true;signal.Set();
@@ -3774,7 +3860,7 @@ partial class Drift {
     }
     public void CloseVolume(){
         if(fluid==null)return;
-        held=null;fluid.Dispose();fluid=null;ids3.Clear();lastLeft=lastRight=0;
+        held=null;fluid.OnFrame=null;fluid.Dispose();fluid=null;ids3.Clear();lastLeft=lastRight=0;
         tailLeft=tailRight=lastTick=0;
     }
     void SelectSolver(){
@@ -3784,6 +3870,7 @@ partial class Drift {
         if(fluid!=null||volumeError)return;
         if(held!=null)Release();
         fluid=new Volume3(w,h,(int)Math.Ceiling(w),(int)Math.Ceiling(h),link,options.Is("smooth3"));
+        fluid.OnFrame=PresentWhenReady;
     }
     void Strip3(Shelf surface,float depth){
         used3.Add(surface);int key;
@@ -3807,9 +3894,28 @@ partial class Drift {
         }
         return top;
     }
+    // An uploaded WriteableBitmap already held by WPF updates in place.
+    // Prompt presentation avoids an extra timer tick after every solve.
+    volatile bool presentLive;
+    int presentQueued;
+    void PresentWhenReady(Volume3 from){
+        if(!presentLive||Dispatcher.HasShutdownStarted||Interlocked.Exchange(ref presentQueued,1)!=0)return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Render,new Action(delegate{
+            Interlocked.Exchange(ref presentQueued,0);
+            if(fluid==from&&IsVisible&&from.Receive())RefreshGrab();
+        }));
+    }
+    void RefreshGrab(){
+        if(held==null)return;
+        foreach(var q in fluid.Balls)if(q.key==held.spatial){
+            held.x=q.x;held.y=q.y;held.r=q.r;return;
+        }
+        held=null;
+    }
     void VolumeStep(double dt,double mx,double my){
         if(fluid.Error!=null){CloseVolume();volumeError=true;return;}
         Volume3.Frame f=Volume3.Settings(options);
+        motion.Apply(ref f);motion.jolt=0;
         f.dt=(float)dt;f.x=(float)mx;f.y=(float)my;f.sun=(float)sun;f.sx=(float)SunX;f.sy=(float)SunY;
         if(sunAge<dayLength)f.settle=0;
         f.storm=(float)gust;f.axis=(float)Axis(h);f.width=(float)stormRadius;
@@ -3819,17 +3925,11 @@ partial class Drift {
         if(visible)Strip3(rim,f.depth);
         foreach(var s in ids3.Keys)if(!used3.Contains(s))old3.Add(s);
         foreach(var s in old3)ids3.Remove(s);
-        bool fresh=fluid.Update(f,strips3.ToArray());
-        if(fresh&&held!=null){
-            bool alive=false;
-            foreach(var q in fluid.Balls)if(q.key==held.spatial){
-                held.x=q.x;held.y=q.y;held.r=q.r;alive=true;break;
-            }
-            if(!alive)held=null;
-        }
+        if(fluid.Update(f,strips3.ToArray()))RefreshGrab();
         var m=fluid.Last;
         tailLeft=Math.Max(0,tailLeft-dt);tailRight=Math.Max(0,tailRight-dt);
-        if(m.west>lastLeft)tailLeft=.2;if(m.east>lastRight)tailRight=.2;
+        if(allowWater&&m.west>lastLeft)tailLeft=.2;
+        if(allowWater&&m.east>lastRight)tailRight=.2;
         lastLeft=m.west;lastRight=m.east;
     }
     void Render3(DrawingContext context){
@@ -3837,6 +3937,7 @@ partial class Drift {
         if(panelMask!=null)context.Pop();
         if(OutletHeight<=0)return;
         context.Pop();
+        if(!allowWater)return;
         for(int i=0;i<2;i++){
             double t=i==0?tailLeft:tailRight;
             if(t<=0)continue;
@@ -3898,11 +3999,28 @@ sealed class VolumeLab : Window {
         frame.dragX=(float)Math.Max(0,Math.Min(372,hand.X+offset.X));
         frame.dragY=(float)Math.Max(0,Math.Min(198,hand.Y+offset.Y));
     }
+    C.Button heatButton;
+    MotionFrame motion=MotionFrame.Level;
+    public void Motion(MotionFrame m){
+        if(paused||WindowState==WindowState.Minimized)m.jolt=0;
+        else if(m.jolt==0)m.jolt=motion.jolt;
+        motion=m;
+    }
+    int lastWeather=-1;
     void Update(){
         if(WindowState==WindowState.Minimized)return;
+        int enabled=tuning["sun"]+2*tuning["water"];
+        if(enabled!=lastWeather){
+            lastWeather=enabled;dirty=true;
+            heatButton.IsEnabled=tuning.Is("sun");
+            heatButton.Opacity=heatButton.IsEnabled?1:.44;
+            if(!heatButton.IsEnabled)heat=false;
+        }
         var state=sim.Last;
         if(!manual){yaw=.54*Math.Sin(.55*state.time-.66);pitch=.53+.2*Math.Sin(.69*state.time-.5);}
         var frame=Volume3.Settings(tuning);
+        if(tuning.Is("motion"))motion.Apply(ref frame);
+        motion.jolt=0;
         frame.reset=instruction|(heat?4:0);frame.turn=(float)yaw;frame.pitch=(float)pitch;
         frame.dt=paused?0:.03f;frame.depth=116;frame.mode=1;frame.alpha=Math.Max(.35f,frame.alpha);
         if(practice)PracticeInput(ref frame);
@@ -3913,8 +4031,10 @@ sealed class VolumeLab : Window {
         if(sim.Error!=null){title.Text="無法開啟三維模擬";status.Text=sim.Error;tick.Stop();return;}
         state=sim.Last;
         string phase=state.time<2.1?"撞擊與堆積":state.time<4.4?"水流分岔":state.time<9.5?"日照融雪":"兩端排水";
+        if(!tuning.Is("water"))phase=state.time>=4.4&&tuning.Is("sun")?"日照融雪":"雪粒碰撞";
+        if(!tuning.Is("sun")&&phase=="日照融雪")phase="雪與水";
         if(practice)phase="試滾雪球";
-        if(heat)phase="加熱與排水";
+        if(heat)phase=tuning.Is("water")?"加熱與排水":"加熱融雪";
         title.Text=string.Format("{0}     {1:F2} s",phase,state.time);
         status.Text=string.Format("雪粒  {0:N0}      水粒  {1:N0}      球內  {2:N0}      已排出  {3:N0}",state.snow,state.water,state.packed,state.west+state.east);
         if(!practice&&state.time>14&&state.live==0&&!paused){instruction=1;heat=false;}
@@ -3951,7 +4071,7 @@ sealed class VolumeLab : Window {
         mode=Button("試滾雪球",switchScene);
         pause=Button("暫停",delegate{paused=!paused;pause.Content=paused?"繼續":"暫停";AutomationProperties.SetName(pause,(string)pause.Content);});
         Button("投雪球",delegate{instruction|=2;dirty=true;});
-        Button("加速融雪",delegate{heat=true;dirty=true;});
+        heatButton=Button("加速融雪",delegate{heat=true;dirty=true;});
         rotate=Button("自動視角",delegate{manual=false;dirty=true;});
         Button("重新開始",restart);
         bar.Children.Add(hint);

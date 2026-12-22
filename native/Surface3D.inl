@@ -188,6 +188,16 @@
         }
         if(hasWater)smooth<true>(a.fast?(a.mode?4:2):(a.mode?8:4));
         V lightDir(-.39f,-.78f,.487f);
+        F low=0;
+        if(!a.mode&&a.sun>0){
+            // The dominant light follows the arc. Low sun grazes the
+            // snow and gives the side facing the horizon an amber rim.
+            F elevation=sat(1-a.sy/H);
+            low=sq(1-elevation);
+            V toward(1.85f*(a.sx/W-.5f),-.12f-.82f*elevation,.45f);
+            V mix=lightDir*(1-a.sun)+toward*(a.sun/len(toward));
+            lightDir=mix*(1/len(mix));
+        }
         const int count=int(covered.size());
         jobs.run((count+1023)/1024,count>7500,[&](int block){
           for(int slot=block*1024;slot<min(count,block*1024+1024);slot++){
@@ -203,8 +213,9 @@
                 F gloss=sq(cube(cube(sat(dot(n,V(-.20f,-.45f,.87f))))));
                 F value=p.shade*(.75f+.305f*lambert)+.038f*gloss+.043f*noise;
                 F warm=a.sun*sat(1-fabsf(x/scale-a.sx)/135);
+                F amber=a.sun*low*lambert;
                 if(p.kind==3)base=color(12+72*lambert,25+78*lambert,38+85*lambert);
-                else base=color(270*value-18+9*warm,244*value+4,190*value+65-14*warm);
+                else base=color(270*value-18+9*warm+43*amber,244*value+4-15*amber,190*value+65-14*warm-68*amber);
             }
             if(p.water>p.ice&&a.alpha>0){
                 V n=normal(k,true,p.water);
@@ -217,7 +228,7 @@
                 F warm=a.sun*sat(1-fabsf(x/scale-a.sx)/95);
                 F spec=lit*(1+.3f*warm);
                 F alpha=sat((.32f+.5f*thickness+.31f*sheen+.5f*highlight)*a.alpha);
-                F red=min(255.f,10+112*spec+19*warm);
+                F red=min(255.f,10+112*spec+(19+82*low)*warm);
                 F green=min(255.f,61+122*lit+10*warm+30*(1-thickness));
                 F blue=min(255.f,102+121*lit+31*(1-thickness));
                 // Premultiplied over. No screen capture or backdrop sampling.
