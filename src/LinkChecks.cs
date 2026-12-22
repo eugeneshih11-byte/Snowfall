@@ -105,6 +105,8 @@ partial class Drift {
             b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
             for(int i=0;i<12;i++){b.Pump(true);a.Pump(true);Thread.Sleep(3);}
             RequireLink(!a.Paired&&!b.Paired&&a.Route==0&&a.Peer=="","wrong key");
+            var waiting=new WeatherDesk(new Tuning(),delegate{},delegate(string name){},a);
+            try{waiting.VerifyWaitingPanel();}finally{waiting.Close();}
             PairLocal(a,b);
             var shot=new Flight{y=.41f,r=17.25f,vx=782.5f,vy=-98.25f,spin=17.2f,z=.32f,vz=-46,wx=3,wy=2};
             RequireLink(!a.Depart(shot,-a.Route)&&!b.Depart(shot,b.Route),"wrong direction");

@@ -100,6 +100,15 @@ internal sealed class SnowLink : IDisposable {
             throw new ArgumentException("請填區域網路或虛擬區網的 IPv4 位址。");
         return ip;
     }
+    // The optional address box accepts copied invitations (including ones
+    // truncated by the old box). Never adopt the other host's secret here.
+    internal static IPAddress PeerAddress(string input){
+        string s=(input??"").Trim();
+        int separator=s.IndexOf('/');
+        if(separator>=0)s=s.Substring(0,separator);
+        try{return ParseAddress(s);}
+        catch(ArgumentException){throw new ArgumentException("請填右機「本機網路」顯示的 IPv4 位址。配對碼要在右機輸入。");}
+    }
     static byte[] RandomBytes(int length){
         var data=new byte[length];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(data);return data;
     }
@@ -118,7 +127,7 @@ internal sealed class SnowLink : IDisposable {
         return value;
     }
     public void Create(IPAddress local,string optionalPeer){
-        IPAddress other=String.IsNullOrWhiteSpace(optionalPeer)?null:ParseAddress(optionalPeer);
+        IPAddress other=String.IsNullOrWhiteSpace(optionalPeer)?null:PeerAddress(optionalPeer);
         Start(local,other,1,NewKey(),Port,Port,false);
     }
     public void Join(IPAddress local,string invitation){
@@ -128,7 +137,7 @@ internal sealed class SnowLink : IDisposable {
     }
     public void AimAt(string address){
         if(!Running||Side!=1||Paired)return;
-        IPAddress other=ParseAddress(address);
+        IPAddress other=PeerAddress(address);
         if(other.Equals(((IPEndPoint)socket.LocalEndPoint).Address))throw new ArgumentException("請填右邊那台電腦的 IP。");
         peer=new IPEndPoint(other,peerPort);remoteId=0;acknowledged=false;nextHello=0;
     }
