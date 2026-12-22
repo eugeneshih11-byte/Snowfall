@@ -14,9 +14,12 @@ try {
     if((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne '56F511BAADEF2C521D7DE983418813B075B3C2194825C7E17C06B59F267F2A78'){
         throw 'Aether.Physics2D 2.2.0 does not match the selected net40 build.'
     }
-    & "$fx\csc.exe" /nologo /platform:x64 /optimize+ /win32icon:src\Snowfall.ico /main:Boot /r:vendor\Aether.Physics2D.dll /resource:vendor\Aether.Physics2D.dll,Aether.Physics2D.dll /target:winexe /out:dist\Snowfall.exe /lib:"$fx\WPF" /r:"$winmd" /r:System.Runtime.dll,System.Runtime.WindowsRuntime.dll /r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll,PresentationFramework.dll,PresentationCore.dll,System.Xaml.dll,System.Windows.Forms.dll,System.Drawing.dll src\Snowfall.cs src\Sunlight.cs src\Motion.cs src\SnowLink.cs src\LinkTcp.cs src\LinkDesk.cs src\LinkChecks.cs
+    if((Get-FileHash -LiteralPath 'vendor\QRCoder.dll' -Algorithm SHA256).Hash -ne '1FCB252A5F758D5F8AF8581A9250BC2114420E15B7FEE61DF22289D8627FADCD'){
+        throw 'QRCoder 1.7.0 does not match the selected net40 build.'
+    }
+    & "$fx\csc.exe" /nologo /platform:x64 /optimize+ /win32icon:src\Snowfall.ico /main:Boot /r:vendor\QRCoder.dll /resource:vendor\QRCoder.dll,QRCoder.dll /resource:phone\index.html,Snowfall.Phone.html /r:vendor\Aether.Physics2D.dll /resource:vendor\Aether.Physics2D.dll,Aether.Physics2D.dll /target:winexe /out:dist\Snowfall.exe /lib:"$fx\WPF" /r:"$winmd" /r:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll /r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll,PresentationFramework.dll,PresentationCore.dll,System.Xaml.dll,System.Windows.Forms.dll,System.Drawing.dll src\*.cs
     if($LASTEXITCODE){throw 'Desktop build failed'}
-    Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt -Destination $out.FullName -Force
+    Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,vendor\QRCoder-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt -Destination $out.FullName -Force
     if($Test){
         $report=New-Item -ItemType Directory -Path .\validation -Force
         Set-Location -LiteralPath $report.FullName

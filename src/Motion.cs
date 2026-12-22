@@ -156,7 +156,7 @@ partial class Drift {
             foreach(var d in drops){d.vx+=jolt*125;d.vy-=k*126;}
         }
     }
-    void ShakeBank(Shelf shelf,double jolt){
+    void ShakeBank(Shelf shelf,double jolt,double fling=0){
         const int limit=245;
         if(shelf==null||shelf.w<=0||fragments.Count>=limit)return;
         int width=(int)Limit(320*23/shelf.w,5,48);
@@ -164,6 +164,7 @@ partial class Drift {
         for(int a=0;a<=320&&fragments.Count<limit;a+=width){
             double amount=0,center=0,top=0;
             double share=Math.Min(.78,Math.Abs(jolt)*(.17+.31*random.NextDouble()));
+            if(fling!=0)share=Math.Min(.95,(.17+Math.Abs(fling)/840)*(.63+.52*random.NextDouble()));
             for(int i=a;i<=320&&i<a+width;i++){
                 double x=shelf.x+i*shelf.w/320;
                 if(shelf.snow[i]<.1||!shelf.Open(x))continue;
@@ -175,6 +176,11 @@ partial class Drift {
             Shed(center/amount,top/amount,amount*unit,jolt*(82+random.NextDouble()*137));
             var piece=fragments[fragments.Count-1];
             piece.u=-Math.Abs(jolt)*(112+random.NextDouble()*200);
+            if(fling!=0){
+                piece.castFrom=shelf;
+                piece.v=fling*(.68+.55*random.NextDouble());
+                piece.u=-(45+.31*Math.Abs(fling))*(.68+.77*random.NextDouble());
+            }
         }
     }
 }

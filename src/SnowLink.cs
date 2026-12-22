@@ -98,6 +98,8 @@ internal sealed partial class SnowLink : IDisposable {
     public bool LastInbound{get;private set;}
     public string Error{get;private set;}
     public volatile int Route;
+    internal readonly PhoneLink Phone=new PhoneLink();
+    internal int ExitRoute{get{int route=Phone.Route;return route==0?Route:route;}}
     internal int BoundPort{get{return ((IPEndPoint)socket.LocalEndPoint).Port;}}
     internal IPAddress BoundAddress{get{return ((IPEndPoint)socket.LocalEndPoint).Address;}}
     public static bool LocalNetwork(IPAddress ip){
@@ -315,12 +317,15 @@ internal sealed partial class SnowLink : IDisposable {
     // prevents an old scene from delivering a throw to a newly paired device.
     public bool Depart(Flight f,int route){
         if(route==0||!f.Valid(Math.Sign(route)))return false;
+        if(route>1000000||route< -1000000)return Phone.Depart(f,route);
+        if(Phone.Route!=0)return false;
         lock(sync){
             if(route!=Route||outgoing.Count>=16)return false;
             outgoing.Enqueue(f);return true;
         }
     }
     public bool Take(out Flight shot){
+        if(Phone.Take(out shot))return true;
         if(arriving.Count>0){shot=arriving.Dequeue();return true;}
         shot=new Flight();return false;
     }

@@ -1,8 +1,31 @@
 # Snowfall
 
-讓兩台 Windows 電腦一起下雪。從左機的右邊丟出雪球，它會從右機的左邊飛進來。接住，再往左丟回去。
+讓 Windows 桌面和手機一起下雪，抓住視窗就能甩下積雪。也能讓兩台 Windows 電腦互丟雪球。從左機的右邊丟出雪球，它會從右機的左邊飛進來。接住，再往左丟回去。
 
 [下載 Windows x64 版](https://github.com/eugeneshih11-byte/Snowfall/releases/latest) · [雙向傳球示範（本機回送）](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v14.0.0/Snowfall-Catch.mp4) · [試滾與拋擲](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.1.0/Snowfall-Rolling.mp4) · [三維水槽](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.0.0/Snowfall-3D.mp4)
+
+## 搖動視窗甩雪
+
+抓住有積雪的視窗標題列，往一側移動一小段，再快速往回拉。雪球會沿原來的方向飛出去，換向越快，飛行距離通常越遠。飛起來的積雪可以落在下方窗沿，猛烈撞擊會讓雪球碎裂。2D 和 3D 都能使用，無需加速度計。到「雪球物理」可關閉「搖動視窗甩雪」。如果 Windows 也把其他視窗最小化，可檢查「系統 → 多工處理」的標題列搖動設定。
+
+[輕甩和重甩的並排模擬回放](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v17.0.0/Snowfall-v17-Demo.mp4)
+
+## 手機丟雪球
+
+1. 讓兩台裝置在同一個可信任的區域網路。可使用同一個 Wi-Fi，或透過藍牙個人區域網路（PAN）連線。藍牙需要先完成下方的網路共享設定。
+2. 在 Windows 開啟 Snowfall 控制中心的「手機丟雪球」，選擇對應網路，按「開啟連線」。用手機相機掃 QR 碼，在瀏覽器開啟。請讓網頁保持前景。網頁內有觸控雪景，不能覆蓋其他 App。
+3. 手機預設在電腦右邊。電腦往右丟，手機往左丟回來。按「手機在右邊 ⇄」可交換位置。用「試丟一球」測試方向，或在手機底部沿積雪滑動滾球，按住再甩出去。手機的「丟回電腦」也能送球。
+4. 連線時，手機跟著桌面切換飄雪、暴風雪和放晴。桌面可切換 2D 或 3D，手機端為 2D。以桌面邏輯像素和網頁 CSS 像素對應半徑與速度，垂直位置按螢幕高度比例換算。手機一次連一支，優先接電腦丟出的球。按「中斷連線」可恢復原有的電腦對電腦傳球。
+
+### 如何使用藍牙
+
+- [Android](https://support.google.com/android/answer/9059108?hl=zh-Hant) 先在設定開啟「藍牙網路共用」。[iPhone](https://support.apple.com/zh-tw/111785) 開啟「個人熱點」並允許其他人加入，讓手機停在藍牙設定頁。部分門號或機型會限制熱點功能，使用熱點可能產生行動數據費用。
+- 手機和電腦完成系統藍牙配對後，在 [Windows 藍牙裝置設定](https://support.microsoft.com/en-us/windows/hardware/bluetooth/connect-to-a-bluetooth-network-in-windows) 展開手機，加入「個人區域網路 (PAN)」，選擇「存取點」。接著在 Snowfall 選取藍牙網路的 IPv4。一般藍牙配對本身沒有提供本程式使用的 IP 連線。
+- 若沒有藍牙網卡地址，重新打開網路選單。若掃碼打不開，確認兩端使用同一個網路，該網路允許裝置互通，而且防火牆允許所選介面的 Snowfall 連線。手機熱點實作各異，無法互通時可改用同一個 Wi-Fi。
+
+### 資料與連線範圍
+
+手機連線預設關閉，手動啟用後才會在選取的本機 IPv4 監聽 TCP 48763，只接受同子網路來源。瀏覽器直接從電腦取得內嵌的 `phone/index.html`。手機和電腦交換天氣、畫面方位、暫停狀態、雪球物理資料和收件序號。配對網址含 128 位元的隨機識別碼，僅在本次啟用期間有效，請勿轉傳。閒置 10 分鐘、手動中斷或退出 Snowfall 都會使網址失效。使用本機 HTTP，未加上 TLS，請只在信任的網路使用。無須雲端中繼。也可單獨在瀏覽器開啟 HTML 檔離線練習。
 
 ## 日出與天氣
 
@@ -87,5 +110,5 @@
 
 產物位於 `dist`。加上 `-NativeTest` 會驗證三維水槽、跨螢幕邊界、撞牆、滾球、窗沿跌落、融合、融化和質量守恆。加上 `-Test` 會驗證桌面程式、原生介面、背景模擬執行緒、WPF 繪製、四種模式組合與兩個獨立程式之間的 UDP 回送，並在 `validation` 建立測試結果。回送測試只使用本機，實體電腦之間的網路仍需透過「試丟一球」確認。
 
-`vendor` 內的 Aether.Physics2D 2.2.0 是未修改的 net40 發行檔。請保留 [Ms-PL 授權及原作者聲明](vendor/Aether-Notice.txt)。可攜版未做程式碼簽章。
+`vendor` 內的 Aether.Physics2D 2.2.0 是未修改的 net40 發行檔。請保留 [Ms-PL 授權及原作者聲明](vendor/Aether-Notice.txt)。手機配對碼由 QRCoder 1.7.0 net40 在本機產生，附 [MIT 授權及作者聲明](vendor/QRCoder-Notice.txt)。可攜版未做程式碼簽章。
 

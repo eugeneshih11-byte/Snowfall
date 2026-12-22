@@ -105,6 +105,7 @@ struct Frame {
     F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
     int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
     F side,jolt;
+    int shakeKey;F shakeSpeed;
 };
 struct Flight {
     F y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
@@ -113,11 +114,11 @@ struct Ledge {F x0,x1,y,z0,z1,base,span;int key;};
 struct Grain {
     V x,v,before,dp,grad;
     F T=0,lambda=0,rho=0,gg=0,age=0,pack=0;
-    int bed=0; uint32_t id=0; bool water=false,dead=false;
+    int bed=0,castFrom=0; uint32_t id=0; bool water=false,dead=false;
 };
 struct Globe {
     V x,v,omega,axis{1,0,0},up{0,1,0};
-    F r=1,warm=0,age=0,ground=0,volumeOffset=0;int count=0,id=0,bed=0;
+    F r=1,warm=0,age=0,ground=0,volumeOffset=0;int count=0,id=0,bed=0,castFrom=0;
 };
 struct Pair { int i,j; };
 struct Face { F x,y,r,vx,vy,z,vz;int key; };
@@ -223,7 +224,7 @@ public:
                     if(fabsf(dx)<=.5f*cap*dt)carry=dx;
                     dv=clamp(dx/dt*.22f,-cap*.42f,cap*.42f);
                 }
-                bool split=dy>max(.8f,.5f*gravity*dt*dt)||dy< -max(18.f,dt*540);
+                bool split=dy>max(fabsf(dx)>2*fabsf(dy)?4.f:.8f,.5f*gravity*dt*dt)||dy< -max(18.f,dt*540);
                 if(split)motion.speed=0;
                 moves.push_back({edge.key,old->y,dy,carry,dv,split});
             }
@@ -509,19 +510,20 @@ public:
                 q.x.z=clamp(q.x.z,padding,D-padding);q.v.z*=-.11f;
             }
             F floor=H;int bed=-1;
-            for(auto& e:ledges)if(e.y<floor&&e.y>0&&q.x.x>=e.x0&&q.x.x<=e.x1&&
+            if(grip)q.castFrom=0;
+            for(auto& e:ledges)if(q.castFrom!=e.key&&e.y<floor&&e.y>0&&q.x.x>=e.x0&&q.x.x<=e.x1&&
                 q.x.z>=e.z0&&q.x.z<=e.z1&&last.y+r<=e.y+.45f&&q.v.y>=0){floor=e.y;bed=e.key;}
             F contact=0,support=0;V reaction;
             if(q.x.y+r>=floor){
                 if(!grip&&q.v.y>=toughness(r)){q.x.y=floor-r;breakBall(q,V(0,-1,0),q.v.y);continue;}
-                q.x.y=floor-r;q.v.y=min(0.f,q.v.y);contact=1;q.bed=bed;
+                q.x.y=floor-r;q.v.y=min(0.f,q.v.y);contact=1;q.bed=bed;q.castFrom=0;
             }
             // A held ball can be rolled against a surface, too. Lifting it
             // above the supporting grains disengages the ground constraint.
             bool pressing=grip&&a.dragY>=q.x.y-.35f*r;
             int limit=rollingLimit(floor),picked=0,hits=0;
             for(auto& p:g){
-                if(p.dead)continue;
+                if(p.dead||(q.castFrom&&p.bed==q.castFrom)||(p.castFrom&&p.castFrom==q.bed))continue;
                 F grain=(p.water?wd:d)*.5f;
                 V diff=p.x-q.x;F dist2=norm2(diff);
                 if(dist2>=sq(r+grain)||dist2<1e-8f)continue;
@@ -560,7 +562,7 @@ public:
                 contact=1;
                 q.x.y-=min(support*.64f,d*.35f);
                 q.v.y=min(q.v.y,0.f);
-                q.bed=bed;
+                q.bed=bed;q.castFrom=0;
             }
             if(contact&&(!grip||pressing)){
                 q.ground=.052f;
@@ -585,16 +587,16 @@ public:
     void project(Grain& p,F radius){
         p.x.x=clamp(p.x.x,radius,W-radius);
         p.x.z=clamp(p.x.z,radius,D-radius);
-        if(p.x.y>=H-radius){p.x.y=H-radius;p.bed=-1;}
+        if(p.x.y>=H-radius){p.x.y=H-radius;p.bed=-1;p.castFrom=0;}
         if(p.x.y<-140)p.x.y=-140;
         for(auto& e:ledges){
-            if(p.x.x<e.x0||p.x.x>e.x1||p.x.z<e.z0||p.x.z>e.z1)continue;
+            if(p.castFrom==e.key||p.x.x<e.x0||p.x.x>e.x1||p.x.z<e.z0||p.x.z>e.z1)continue;
             // The front lip of a ledge has a row of drainage gaps. Powder
             // bridges them until it melts. Free liquid can spill in Z as
             // well as over either lateral end of the window.
             if(p.water&&p.x.z>e.z1-d*1.05f)continue;
             if(p.before.y<=e.y-radius+.35f&&p.x.y>e.y-radius){
-                p.x.y=e.y-radius;p.bed=e.key;
+                p.x.y=e.y-radius;p.bed=e.key;p.castFrom=0;
             }
         }
         if(a.mode==1){
@@ -686,6 +688,7 @@ public:
           }
           for(auto pair:band.dry){
             auto& p=g[pair.i];auto& q=g[pair.j];
+            if((p.castFrom&&p.castFrom==q.bed)||(q.castFrom&&q.castFrom==p.bed))continue;
             V delta=p.x-q.x;
             F rr=norm2(delta);
             if(rr<1e-12f){delta=V(.00011f,.0002f,.00017f);rr=norm2(delta);}
@@ -819,6 +822,21 @@ public:
             auto end=remove_if(g.begin(),g.end(),[](const Grain& p){return p.water;});
             s.removed+=int(g.end()-end);
             g.erase(end,g.end());
+        }
+        // Resolve the impulse against the old support map. At the reversal
+        // some of the leading edge may already be outside the new rectangle.
+        if(a.shakeKey>0&&a.shakeSpeed!=0&&!a.mode){
+            F speed=clamp(a.shakeSpeed,-855.f,855.f),power=fabsf(speed);
+            for(auto& q:b)if(q.bed==a.shakeKey&&q.id!=held&&q.id!=a.grab){
+                q.castFrom=q.bed;q.bed=0;q.ground=0;
+                if(rolling==q.id){rolling=0;stroke=0;}
+                q.v+=V(.88f*speed,-52-.30f*power,0);
+                q.omega.z-=.31f*speed/max(1.f,q.r);
+            }
+            for(auto& p:g)if(!p.water&&!p.dead&&p.bed==a.shakeKey&&rnd()<min(.95f,.17f+power/840)){
+                p.castFrom=p.bed;p.bed=0;
+                p.v+=V(speed*(.68f+.55f*rnd()),-(45+.31f*power)*(.68f+.77f*rnd()),power*.14f*signedRand());
+            }
         }
         setLedges(l,count);
         // A kick belongs to the input sample, never to every solver substep.

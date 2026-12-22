@@ -275,6 +275,32 @@ static void weatherSwitches(){
     }
     puts("PASS 3D independent sun, storm and water, dry thaw, re-enable and laboratory");
 }
+static void flingWindow(){
+    for(int sign:{-1,1}){
+        Sim v(950,480,54,5);
+        auto f=init();f.dt=.01f;f.strength=5;
+        Ledge l[]={{10,930,150,0,54,10,920,7},{10,930,346,0,54,10,920,8}};
+        v.setLedges(l,2);
+        auto& one=v.ball({460,135,27},{},v.units(15));one.bed=7;one.ground=1;
+        auto& two=v.ball({700,331,27},{},v.units(15));two.bed=8;two.ground=1;
+        for(int i=0;i<20;i++){v.add({180.f+i*6,147.5f,23},{});v.g.back().bed=7;}
+        v.add({745,343.5f,21},{});v.g.back().bed=8;
+        f.shakeKey=7;f.shakeSpeed=sign*330.f;
+        v.run(f,l,2);audit(v);
+        expect(v.b[0].v.x*sign>250&&v.b[0].v.y< -110&&v.b[0].castFrom==7,"fling direction");
+        expect(fabsf(v.b[1].v.x)<1&&v.b[1].bed==8&&v.g.back().bed==8,"fling other ledge");
+        expect(any_of(v.g.begin(),v.g.end(),[](const Grain& p){return p.castFrom==7&&p.v.y< -45;}),"fling powder");
+        f.shakeKey=0;f.shakeSpeed=0;
+        bool landed=false;
+        for(int i=0;i<96;i++){
+            v.run(f,l,2);audit(v);
+            expect(v.b.size()==2&&v.b[0].bed!=7,"fling recapture");
+            if(v.b[0].bed==8){landed=true;break;}
+        }
+        expect(landed&&v.g.size()==21,"fling catch");
+    }
+    puts("PASS 3D window shake: isolated ledge, both directions, powder, lower catch and mass");
+}
 static void motionInput(){
     for(int sign:{-1,1}){
         Sim desk(700,350,54,5);
@@ -327,6 +353,7 @@ static void followHand(){
 int main(){
     followHand();
     motionInput();
+    flingWindow();
     weatherSwitches();
     movingWindows();
     verifyBands();

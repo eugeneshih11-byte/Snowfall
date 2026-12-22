@@ -353,15 +353,16 @@ sealed partial class WeatherDesk {
     }
     public void RefreshLink(bool paused){
         linkPaused=paused;
+        if(page==6){RefreshPhone(paused);return;}
         if(page!=5||linkPanel==null)return;
         bool running=link!=null&&link.Running,paired=running&&link.Paired;
         if(wasPaired!=paired){LinkForm();return;}
         if(paired&&(shownSeat!=link.Seat||swapScreens.IsEnabled!=link.CanReorder))UpdateCards();
-        bool armed=paired&&link.Route!=0&&!paused;
+        bool armed=paired&&link.Route!=0&&!paused&&link.Phone.Route==0;
         linkStatus.Text=!running?"●   未連線":!paired?(paused?"●   等待配對 · 雪景暫停":"●   等待配對"):paused?"●   本機已暫停":
             !link.PeerPlaying?"●   對方已暫停":"●   已連線 · "+link.Transport;
         linkStatus.Foreground=Ink(armed?"#79E3CE":running?"#FFD69B":"#94B2CC");
-        string numbers=running?String.Format("已送出 {0}    已接收 {1}",link.Sent,link.Received):"";
+        string numbers=link!=null&&link.Phone.Route!=0?"目前優先丟到手機":running?String.Format("已送出 {0}    已接收 {1}",link.Sent,link.Received):"";
         if(running&&link.Unconfirmed>0)numbers+="    未確認 "+link.Unconfirmed;
         counts.Text=numbers;
         string diagnosis=running?link.Diagnosis:null;
