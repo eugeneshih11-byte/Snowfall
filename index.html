@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1833">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,">
 <title>Snowfall · 掌上雪景</title>
 <style>
@@ -238,7 +239,8 @@ function stopMotion(msg){
 }
 gyro.onclick=async()=>{
  if(sensing){stopMotion('已關閉體感');return}
- if(!window.isSecureContext){
+ if(handedOff){handedOff=false;popup=null;nextPoll(0);hint('正在恢復一般連線');return}
+ if(session||!window.isSecureContext){
   if(typeof startMotionLink==='function'&&session){startMotionLink();return}
   hint('體感需要 HTTPS，區網版仍能用手指滾球');return
  }
@@ -258,9 +260,135 @@ screen.orientation?.addEventListener?.('change',resetAngle);
 window.addEventListener('pagehide',()=>watchMotion(false));
 window.addEventListener('pageshow',()=>{if(sensing&&!document.hidden)watchMotion(true)});
 const fields=['y','r','vx','vy','spin','angle','loose','z','vz','wx','wy'];
-const client=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+let client=crypto.getRandomValues(new Uint32Array(1))[0]||1;
 let inbox=0,sequence=0,pending=[],busy=false,timer=0,seenAt=0;
-function nextPoll(ms){clearTimeout(timer);if(session&&!document.hidden)timer=setTimeout(exchange,ms)}
+// The HTTPS URL is constant. Only the two windows on this phone exchange
+// short-lived descriptions. Neither the LAN URL nor its session key is put
+// into the public URL. No remote scripts or cloud signaling services.
+const staticSite='https://eugeneshih11-byte.github.io/Snowfall/';
+const trustedOrigin=new URL(staticSite).origin;
+const securePlay=location.hash==='#play'&&location.origin===trustedOrigin;
+let popup=null,requestOffer=null,handoff=null,waitingPeer=false,pc=null,channel=null,flightReply=null;
+let spinTimer=0,channelTimer=0,handedOff=false,peerOrigin='',returnTimer=0;
+function privateSource(origin){
+ try{
+  const u=new URL(origin),a=u.hostname.split('.').map(Number);
+  return u.protocol==='http:'&&u.port==='48763'&&a.length===4&&
+    (a[0]===10||(a[0]===192&&a[1]===168)||(a[0]===172&&a[1]>=16&&a[1]<=31)||
+     (a[0]===100&&a[1]>=64&&a[1]<=127)||(a[0]===169&&a[1]===254))
+ }catch{return false}
+}
+function sendOffer(){
+ if(!waitingPeer||!popup||popup.closed||!requestOffer)return;
+ popup.postMessage({kind:'snow-offer',description:requestOffer,client,sequence,inbox},trustedOrigin);
+ waitingPeer=false
+}
+async function startMotionLink() {
+ if(!live){hint('請等電腦連線完成，再點體感');return}
+ if(pending.length){hint('等上一球送到再切換');return}
+ requestOffer=handoff=null;waitingPeer=false;
+ popup=window.open(staticSite+'#play','_blank');
+ if(!popup){hint('請允許 Safari 彈出式視窗，再點體感');return}
+ try{
+  const b=new Uint8Array(64);b[0]=17;new DataView(b.buffer).setUint32(4,client,true);
+  const r=await fetch('/motion',{method:'POST',headers:{'X-Snowfall':secret},body:b,credentials:'omit',cache:'no-store'});
+  if(!r.ok)throw Error();
+  const answer=await r.text(),cut=answer.indexOf('\n');
+  if(cut!==32)throw Error();
+  handoff=answer.slice(0,cut);requestOffer=answer.slice(cut+1);sendOffer()
+ }catch{
+  hint('無法建立體感連線，請確認電腦已更新到 v17.1');
+  if(popup&&!popup.closed)popup.postMessage({kind:'snow-failed'},trustedOrigin)
+ }
+}
+function localFallback(){
+ clearInterval(spinTimer);clearTimeout(channelTimer);
+ if(peerOrigin&&window.opener)window.opener.postMessage({kind:'snow-back'},peerOrigin);
+ if(channel)channel.close();
+ if(pc)pc.close();
+ channel=pc=null;live=false;
+ status('掌上體感','#ffce8b');$('label').textContent='試丟';$('stats').textContent='';
+ hint('可單機玩體感。要互丟，請回到原分頁再點體感',6500)
+}
+function wire(data){
+ return new Promise((resolve,reject)=>{
+  if(!channel||channel.readyState!=='open'){reject(Error('closed'));return}
+  const timer=setTimeout(()=>{flightReply=null;reject(Error('timeout'))},1600);
+  flightReply=msg=>{clearTimeout(timer);flightReply=null;resolve(msg)};
+  channel.send(data)
+ })
+}
+async function acceptOffer(msg,origin,source){
+ const offer=msg.description,ip=new URL(origin).hostname;
+ if(typeof offer!=='string'||offer.length>4096||!Number.isInteger(msg.client)||!msg.client||
+    !offer.includes('m=application ')||offer.includes('m=video')||offer.includes('m=audio'))return;
+ const candidates=offer.split(/\r?\n/).filter(s=>s.startsWith('a=candidate:'));
+ if(!candidates.length||candidates.some(s=>s.split(' ')[4]!==ip||!s.includes(' typ host')))return;
+ clearInterval(spinTimer);peerOrigin=origin;client=msg.client;sequence=msg.sequence>>>0;inbox=msg.inbox>>>0;
+ try{
+  pc=new RTCPeerConnection({iceServers:[]});
+  pc.ondatachannel=e=>{
+   if(e.channel.label!=='snow'||channel){e.channel.close();return}
+   channel=e.channel;channel.binaryType='arraybuffer';
+   channel.onmessage=e=>{if(flightReply&&e.data.byteLength===64)flightReply(e.data)};
+   channel.onclose=()=>{if(channel){channel=null;localFallback()}};
+   function opened(){
+    clearTimeout(channelTimer);
+    source.postMessage({kind:'snow-open'},origin);
+    nextPoll(0)
+   }
+   channel.onopen=opened;if(channel.readyState==='open')opened()
+  };
+  await pc.setRemoteDescription({type:'offer',sdp:offer});
+  await pc.setLocalDescription(await pc.createAnswer());
+  // The desktop advertises its selected local address. The browser initiates
+  // connectivity checks. Omit browser ICE candidates to keep other IPs private.
+  const response=pc.localDescription.sdp.split(/\r?\n/).filter(s=>s&&!s.startsWith('a=candidate:')&&!s.startsWith('a=end-of-candidates')).join('\r\n')+'\r\n';
+  source.postMessage({kind:'snow-answer',description:response},origin);
+ }catch{localFallback()}
+}
+window.addEventListener('message',async e=>{
+ const m=e.data;if(!m||typeof m!=='object')return;
+ if(securePlay&&e.source===window.opener&&privateSource(e.origin)){
+  if(m.kind==='snow-offer'&&!pc)acceptOffer(m,e.origin,e.source);
+  if(m.kind==='snow-failed')localFallback();
+  return
+ }
+ if(!session||e.origin!==trustedOrigin||!popup||e.source!==popup)return;
+ if(m.kind==='snow-ready'){waitingPeer=true;sendOffer()}
+ if(m.kind==='snow-back'){handedOff=false;popup=null;clearTimeout(returnTimer);nextPoll(150)}
+ if(m.kind==='snow-open'){
+  handedOff=true;clearTimeout(timer);live=false;status('已切換體感分頁','#85ffd7');
+  hint('在體感分頁互丟。關閉該分頁後可恢復連線',7000);
+  clearTimeout(returnTimer);returnTimer=setTimeout(resumeLocal,850)
+ }
+ if(m.kind==='snow-answer'&&handoff&&typeof m.description==='string'&&m.description.length<=4096){
+  const code=handoff;handoff=requestOffer=null;
+  try{
+   const r=await fetch('/answer',{method:'POST',headers:{'X-Snowfall':code},body:new TextEncoder().encode(m.description),credentials:'omit',cache:'no-store'});
+   if(!r.ok)throw Error();
+  }catch{if(popup&&!popup.closed)popup.postMessage({kind:'snow-failed'},trustedOrigin)}
+ }
+});
+window.addEventListener('pagehide',()=>{
+ if(securePlay&&peerOrigin&&window.opener)window.opener.postMessage({kind:'snow-back'},peerOrigin);
+ if(channel)channel.close();
+ if(pc)pc.close()
+});
+function startSecure(){
+ status('正在連回電腦','#ffdb92');
+ hint('點選「體感」並允許動作存取',9200);
+ if(!window.opener||!window.RTCPeerConnection){localFallback();return}
+ const hello=()=>window.opener?.postMessage({kind:'snow-ready'},'*');
+ spinTimer=setInterval(hello,510);hello();
+ channelTimer=setTimeout(localFallback,17000)
+}
+function resumeLocal(){
+ clearTimeout(returnTimer);
+ if(handedOff&&popup&&!popup.closed){returnTimer=setTimeout(resumeLocal,850);return}
+ handedOff=false;nextPoll(0)
+}
+function nextPoll(ms){clearTimeout(timer);if((session&&!handedOff||channel?.readyState==='open')&&!document.hidden)timer=setTimeout(exchange,ms)}
 function ship(q){
  if(!live||paused||pending.length>=6||time-seenAt>2||-side*q.vx<24||q.y< -height*6||
     Math.abs(q.vx)>2300||Math.abs(q.vy)>4200||q.y>height*1.02)return false;
@@ -269,7 +397,7 @@ function ship(q){
 }
 function status(s,color){$('status').textContent=s;$('status').style.setProperty('--dot',color)}
 async function exchange(){
- if(busy||!session||document.hidden)return;
+ if(busy||(!session&&!channel)||document.hidden||handedOff)return;
  busy=true;
  let packet=new Uint8Array(64),v=new DataView(packet.buffer);
  packet[0]=17;v.setUint32(4,client,true);v.setUint32(12,inbox,true);
@@ -281,9 +409,14 @@ async function exchange(){
  let control=new AbortController(),abort=setTimeout(()=>control.abort(),1800);
  let delay=120;
  try{
-  const response=await fetch('/snow',{method:'POST',headers:{'X-Snowfall':secret},body:packet,cache:'no-store',credentials:'omit',signal:control.signal});
-  if(!response.ok)throw Error('expired');
-  const data=new DataView(await response.arrayBuffer());
+  let bytes;
+  if(channel)bytes=await wire(packet);
+  else{
+   const response=await fetch('/snow',{method:'POST',headers:{'X-Snowfall':secret},body:packet,cache:'no-store',credentials:'omit',signal:control.signal});
+   if(!response.ok)throw Error('expired');
+   bytes=await response.arrayBuffer()
+  }
+  const data=new DataView(bytes);
   if(data.byteLength!==64||data.getUint8(0)!==17||data.getUint32(4,true)!==client)throw Error('format');
   const direction=data.getInt8(1),weather=data.getUint8(2),hold=!data.getUint8(3);
   const id=data.getUint32(8,true),ack=data.getUint32(12,true);
@@ -291,7 +424,7 @@ async function exchange(){
   if(direction!==side)pending.length=0;
   if(!live||direction!==side||hold!==paused){
    side=direction;paused=hold;
-   hint(paused?'電腦已暫停，按「繼續雪景」恢復':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
+   hint(paused?'電腦已暫停，按「繼續雪景」恢復':securePlay&&!sensing?'已連回電腦，點「體感」允許動作存取':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
   }
   seenAt=time;live=true;
   status(paused?'電腦已暫停':side>0?'← 電腦在左邊':'電腦在右邊 →',paused?'#ffd391':'#85ffd7');
@@ -457,9 +590,9 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){live=false;clearTimeout(timer)}else{resize();nextPoll(0)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){live=false;clearTimeout(timer)}else{resize();resumeLocal()}});
 resize();hint('沿底部的雪滑動滾球，抓住往上丟',7500);
-if(session){status('連線中','#ffdb92');nextPoll(0)}
+if(session){status('連線中','#ffdb92');nextPoll(0)}else if(securePlay)startSecure();else hint('點「體感」開啟動作感測，或用手指滾球',6700);
 requestAnimationFrame(frame);
 </script>
 </html>
