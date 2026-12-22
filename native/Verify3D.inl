@@ -16,6 +16,71 @@ static void audit(Sim& sim){
     for(auto& q:sim.b)expect(isfinite(q.x.x+q.x.y+q.x.z+q.omega.x+q.v.y),"unstable rotation");
     for(auto& p:sim.g)expect(p.x.z>=0&&p.x.z<=sim.D&&p.x.x>=0&&p.x.x<=sim.W&&p.x.y<=sim.H,"particle escaped");
 }
+static void desktopStrokes(){
+    // Both directions on a window and on the desktop. A stationary ball can
+    // satisfy a slip check, so require actual travel, spin, growth and coasting.
+    for(int dir:{1,-1})for(int mode=0;mode<5;mode++){
+        const bool floor=mode==1||mode==4,held=mode==2||mode==4,fast=mode==3;
+        Sim w(700,360,54,5);Frame f=init();f.dt=fast?.06f:.02f;
+        Ledge e={50,650,206,0,54,50,600,1};
+        F bed=floor?360.f:206.f,thickness=mode==1?5.f:10.f;
+        w.lattice({86,bed-thickness,1},{528,thickness,50},false);
+        for(int i=0;i<9;i++)w.run(f,&e,1);
+        F start=dir==1?166.f:530.f;
+        int initial=0;
+        if(held){
+            auto& q=w.ball({start,bed-13,27},{},w.units(13));f.grab=q.id;initial=q.count;
+        }
+        for(int i=0;i<=(fast?2:40);i++){
+            f.x=f.dragX=start+dir*i*(fast?180.f:6.f);f.y=bed-(mode==1?14:4);f.dragY=bed-13;
+            w.run(f,&e,1);audit(w);
+        }
+        expect(w.b.size()==1,"one ball per stroke");
+        auto q=w.b[0];
+        expect((q.x.x-start)*dir>(fast?45:190)&&q.bed==(floor?-1:1),"supported travel");
+        expect(q.count>initial+20&&q.omega.z*dir>5&&q.v.x*dir>180,"growth and rotation");
+        expect(fabsf(q.v.x-q.omega.z*q.r)<35,"rolling traction");
+        f.grab=0;f.x=f.y=-999;f.dt=.02f;
+        for(int i=0;i<7;i++){w.run(f,&e,1);audit(w);}
+        expect(w.b.size()==1&&(w.b[0].x.x-q.x.x)*dir>20,"coasting");
+    }
+    puts("PASS 3D push and held rolling in both directions, thin powder, rapid swipe, spin and coast");
+    for(F y:{10.f,18.f,26.f}){
+        Sim high(660,360,54,5);Frame u=init();Ledge edge={50,615,y,0,54,50,565,1};
+        u.settle=1;
+        for(int i=0;i<145;i++)high.run(u,&edge,1);
+        u.settle=0;u.y=y-3;
+        for(int i=0;i<=46;i++){u.x=115+i*7.f;high.run(u,&edge,1);audit(high);}
+        expect(high.b.size()==1&&!high.s.broken&&high.b[0].x.x>385&&high.b[0].bed==1&&
+               high.b[0].x.y+high.b[0].r>2,"window at screen top");
+    }
+    puts("PASS near-top ledges at 10, 18 and 26 pixels retain one rolling ball");
+    Sim practice(372,198,54,5);Frame input=init();input.mode=2;input.dt=.03f;
+    for(int i=0;i<10;i++)practice.run(input,nullptr,0);
+    expect(practice.b.size()==1&&practice.s.snow>500,"practice bed");
+    int count=practice.b[0].count;
+    for(int i=0;i<26;i++){
+        input.x=78+i*7.f;input.y=191;practice.run(input,nullptr,0);audit(practice);
+    }
+    expect(practice.b.size()==1&&practice.b[0].x.x>217&&practice.b[0].count>count&&
+           practice.b[0].omega.z>4,"practice controls");
+    puts("PASS 3D practice scene, existing ball rolls and gains snow");
+    Sim clean(450,230,54,5);Frame f=init();
+    f.y=228;
+    for(int i=0;i<20;i++){f.x=70.f+6*i;clean.run(f,nullptr,0);}
+    expect(clean.b.empty()&&!clean.s.added,"no snow from empty air");
+    clean.lattice({110,225,2},{100,5,40},true);
+    for(int i=0;i<20;i++){f.x=70.f+6*i;clean.run(f,nullptr,0);audit(clean);}
+    expect(clean.b.empty(),"no rolling water");
+    // Previous coverage must be cleared before the next image, for both
+    // phases, even if the next image is entirely transparent.
+    clean.add({115,178,20},{});
+    vector<uint32_t> pixels(450*230);clean.render(pixels.data(),450,230);
+    expect(!clean.covered.empty()&&!clean.wet.empty(),"phase coverage");
+    clean.g.clear();clean.render(pixels.data(),450,230);
+    expect(all_of(pixels.begin(),pixels.end(),[](uint32_t c){return !c;}),"stale pixels");
+    puts("PASS no phantom rolling on water or clear desktop, no stale surface pixels");
+}
 static void mechanics(){
     Frame f=init();f.dt=.02f;
     for(int side:{-1,1})for(int scenario=0;scenario<5;scenario++){
@@ -72,6 +137,7 @@ static void mechanics(){
     puts("PASS 3D solar melt and release into water");
 }
 int main(){
+    desktopStrokes();
     mechanics();
     Frame f=init();
     Sim field(640,380,54,5);
@@ -85,6 +151,7 @@ int main(){
     for(auto& q:field.b)printf("ball x %.1f y %.1f r %.1f v %.1f w %.1f\n",q.x.x,q.x.y,q.r,q.v.x,q.omega.z);
     expect(field.s.balls==1&&field.s.packed>20,"rolling pickup");
     auto& roll=field.b[0];
+    expect(roll.x.x>300&&roll.v.x>150&&roll.omega.z>5,"real snowfall motion");
     expect(fabsf(roll.v.x-roll.omega.z*roll.r)<32,"rolling slip");
     puts("PASS 3D rolling and mass exchange");
     f=init();f.mode=1;f.dt=.04f;

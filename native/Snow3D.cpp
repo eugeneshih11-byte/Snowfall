@@ -184,47 +184,72 @@ public:
         F drop=clamp(2400.f/max(1.f,r),70.f,180.f)+.8f*softness;
         return a.strength*sqrtf(2840*drop);
     }
-    void pushControl(F dt){
-        F dx=a.x-px;stroke-=dt;
+    int rollingLimit(F bed)const{
+        // Leave a visible, reachable part of a ball at the top of the desktop.
+        // Excess powder stays on the ledge rather than removing support.
+        return units(min(a.maxRadius,max(5.f,bed*.70f)));
+    }
+    void pushControl(F x,F y,F dt){
+        F dx=x-px;stroke=max(0.f,stroke-dt);
         if(a.grab!=held){
             for(auto& q:b)if(q.id==held)q.v=limited(q.v*a.throwGain,1650);
-            held=a.grab;
+            held=a.grab;rolling=0;stroke=0;
+            // The last bit of a throw must not be interpreted as a new push.
+            px=x;py=y;return;
         }
-        if(!held&&fabsf(dx)>.28f&&fabsf(dx)<170&&a.x>=0&&px>=0){
+        if(!held&&fabsf(dx)>.10f&&x>=0&&px>=0){
             int key=0;F bed=H,score=1e8f;
             auto mark=[&](int k,F y){
                 F distance=y-py;
-                if(distance>=-3&&distance<=a.limit+6&&distance<score){score=distance;key=k;bed=y;}
+                if(distance>=-4&&distance<=a.limit+a.maxRadius+8&&distance<score){score=distance;key=k;bed=y;}
             };
             mark(-1,H);
             for(auto& e:ledges)if(px>=e.x0&&px<=e.x1)mark(e.key,e.y);
-            if(key&&a.y<=bed+4&&a.y>=bed-a.limit-7){
-                Globe* target=nullptr;
-                for(auto& q:b)if(q.count&&q.ground>.001f&&fabsf(q.x.x-px)<q.r+(rolling==q.id?92:14)
-                   &&fabsf(q.x.y+q.r-bed)<a.limit+6){target=&q;break;}
+            if(key&&y<=bed+5&&y>=bed-a.limit-a.maxRadius-8){
+                Globe* target=nullptr;F best=1e8f;
+                for(auto& q:b){
+                    if(!q.count||q.ground<=0||q.bed!=key||py<q.x.y-q.r-10)continue;
+                    bool driving=stroke>0&&rolling==q.id;
+                    F gap=fabsf(q.x.x-px)-q.r;
+                    if(gap>(driving?112:15))continue;
+                    F cost=gap-(driving?160.f:0.f);
+                    if(cost<best){best=cost;target=&q;}
+                }
                 if(!target&&stroke<=0){
-                    int index=-1; F top=bed;
+                    // The cursor sees the front of a projected 3D surface.
+                    // Prefer the exposed grains; don't seed from the air, water
+                    // or another window behind the selected strip.
+                    int index=-1;F cost=1e8f;
                     for(int i=0;i<int(g.size());i++){
                         auto& p=g[i];
-                        if(p.water||p.dead||fabsf(p.x.x-px)>11||p.x.y>bed||p.x.y<bed-a.limit-4||fabsf(p.v.y)>82)continue;
-                        if(p.x.y<top){top=p.x.y;index=i;}
+                        if(p.water||p.dead||p.bed!=key||p.age<.06f||fabsf(p.x.x-px)>12||
+                           p.x.y>bed||p.x.y<bed-a.limit-d||fabsf(p.v.y)>82||py<p.x.y-15)continue;
+                        F w=p.x.y+.23f*fabsf(p.x.x-px)+.27f*(D-p.x.z);
+                        if(w<cost){cost=w;index=i;}
                     }
-                    if(index>=0&&top<bed&&py>top-9){
-                        V x=g[index].x;int count=0;
-                        for(auto& p:g)if(!p.water&&!p.dead&&norm2(p.x-x)<sq(2.42f*d)&&p.x.y<=bed+1){p.dead=true;count++;}
-                        x.y=top-radius(count)*.64f;x.z=clamp(x.z,D*.22f,D*.78f);
-                        target=&ball(x,{},count,false);target->ground=.06f;target->bed=key;
+                    if(index>=0){
+                        V seed=g[index].x;int count=0,budget=rollingLimit(bed);
+                        for(auto& p:g)if(!p.water&&!p.dead&&p.bed==key&&norm2(p.x-seed)<sq(2.72f*d)&&
+                           p.x.y<=bed+1&&fabsf(p.v.y)<110&&count<budget){p.dead=true;count++;}
+                        seed.y=min(seed.y-radius(count)*.75f,bed-radius(count));
+                        target=&ball(seed,{},count,false);target->ground=.06f;target->bed=key;
                     }
                 }
                 if(target){
-                    F hand=clamp(dx/max(.006f,dt),-980.f,980.f);
-                    F boost=clamp((a.x-target->x.x)*245+(hand-target->v.x)*28,-12600.f,12600.f)*dt;
-                    if(dx*boost>0)target->v.x+=boost/(1+sq(target->r/40));
-                    rolling=target->id;stroke=.135f;
+                    // A tangential impulse on the upper hemisphere supplies
+                    // both linear and angular momentum. Friction resolves slip.
+                    F hand=clamp(dx/dt,-1050.f,1050.f);
+                    F goal=clamp(hand+(x-target->x.x)*10,-1170.f,1170.f);
+                    F dv=clamp((goal-target->v.x)*36,-18000.f,18000.f)*dt/(1+sq(target->r/44));
+                    if(dx*dv>0){
+                        target->v.x+=dv;
+                        target->omega.z+=.90f*dv/target->r;
+                    }
+                    rolling=target->id;stroke=.16f;
                 }
             }
         }
-        px=a.x;py=a.y;
+        px=x;py=y;
     }
     void collideBalls(){
         for(int i=0;i<int(b.size());i++)for(int j=i+1;j<int(b.size());j++){
@@ -290,14 +315,17 @@ public:
                 q.x.z=clamp(q.x.z,padding,D-padding);q.v.z*=-.11f;
             }
             F floor=H;int bed=-1;
-            for(auto& e:ledges)if(e.y<floor&&e.y>2*r&&q.x.x>=e.x0&&q.x.x<=e.x1&&
+            for(auto& e:ledges)if(e.y<floor&&e.y>0&&q.x.x>=e.x0&&q.x.x<=e.x1&&
                 q.x.z>=e.z0&&q.x.z<=e.z1&&last.y+r<=e.y+.45f&&q.v.y>=0){floor=e.y;bed=e.key;}
             F contact=0,support=0;V reaction;
             if(q.x.y+r>=floor){
                 if(!grip&&q.v.y>=toughness(r)){q.x.y=floor-r;breakBall(q,V(0,-1,0),q.v.y);continue;}
                 q.x.y=floor-r;q.v.y=min(0.f,q.v.y);contact=1;q.bed=bed;
             }
-            int limit=units(a.maxRadius),picked=0,hits=0;
+            // A held ball can be rolled against a surface, too. Lifting it
+            // above the supporting grains disengages the ground constraint.
+            bool pressing=grip&&a.dragY>=q.x.y-.35f*r;
+            int limit=rollingLimit(floor),picked=0,hits=0;
             for(auto& p:g){
                 if(p.dead)continue;
                 F grain=(p.water?wd:d)*.5f;
@@ -312,7 +340,7 @@ public:
                         }
                         hits++;support=max(support,(r+grain-dist)*n.y);
                     }
-                    if(!grip&&q.count+picked<limit&&fabsf(q.v.x)>32&&q.v.y<200&&
+                    if((!grip||pressing)&&q.count+picked<limit&&fabsf(q.v.x)>18&&fabsf(q.v.y)<200&&
                        fabsf(p.v.y)<140&&n.x*q.v.x>=-32&&
                        rnd()<sat((fabsf(q.v.x)+22)*dt/d*.83f)){
                         p.dead=true;picked++;continue;
@@ -332,18 +360,19 @@ public:
                 F factor=F(q.count)/(q.count+picked);
                 q.count+=picked;q.r=radius(q.count);q.v.x*=factor;q.v.z*=factor;
                 q.omega=q.omega*(factor*r/q.r);
+                q.x.y=min(q.x.y,floor-q.r);
             }
-            if(hits&&support>0&&!grip){
+            if(hits&&support>0&&(!grip||pressing)){
                 contact=1;
                 q.x.y-=min(support*.64f,d*.35f);
                 q.v.y=min(q.v.y,0.f);
                 q.bed=bed;
             }
-            if(contact&&!grip){
+            if(contact&&(!grip||pressing)){
                 q.ground=.052f;
-                V slip(q.v.x-q.omega.z*r,0,q.v.z+q.omega.x*r);
+                V slip(q.v.x-q.omega.z*q.r,0,q.v.z+q.omega.x*q.r);
                 V friction=limited(slip*(-1.f/3.5f),dt*1420*a.gravity*1.18f);
-                q.v+=friction;q.omega+=cross(V(0,1,0),friction)*(2.5f/r);
+                q.v+=friction;q.omega+=cross(V(0,1,0),friction)*(2.5f/q.r);
                 F drag=dt*a.friction*(rolling==q.id&&stroke>0?45:105);
                 q.v.x-=clamp(q.v.x,-drag,drag);q.v.z-=clamp(q.v.z,-drag,drag);
                 q.v.x/=1+dt*(.66f+.0014f*fabsf(q.v.x));q.v.z/=1+dt*1.8f;
@@ -373,7 +402,7 @@ public:
                 p.x.y=e.y-radius;p.bed=e.key;
             }
         }
-        if(a.mode){
+        if(a.mode==1){
             // A finite-depth rock splits the stream in the inspection tank.
             V o(W*.54f,H-5,D*.50f);
             V u=p.x-o;F r=19+radius;
@@ -538,7 +567,26 @@ public:
     }
     void run(const Frame& frame,const Ledge* l,int count){
         a=frame;a.loops=clamp(a.loops,1,10);s.press=0;
-        if(a.mode){
+        if(a.mode==2){
+            // A small, repeatable powder bed for trying the desktop controls
+            // without waiting for precipitation or the automatic thaw cycle.
+            if(!s.steps&&!s.added){
+                // Give the brush some real slopes, with a shallow run-up at
+                // the left and deeper powder on the far side of the bed.
+                for(F x=d;x<W-.5f*d;x+=d)for(F z=.5f*d;z<D;z+=d){
+                    F depth=9+2.1f*sinf(x*.062f+z*.04f)+1.4f*cosf(x*.11f-z*.08f)
+                            +11*expf(-sq((x-W*.79f+.25f*z)/49))+3*rnd();
+                    for(F lift=.5f*d;lift<depth;lift+=d){
+                        add({x+d*.12f*signedRand(),H-lift,z+.12f*d*signedRand()},{});
+                        g.back().bed=-1;g.back().age=.4f;
+                    }
+                }
+                int seed=units(min(13.f,a.maxRadius));
+                ball({W*.21f,H-14-radius(seed),D*.5f},{},seed);
+            }
+            if(a.reset&2)ball({.24f*W,38,D*.5f},{120,0,0},units(12));
+            a.sun=(a.reset&4)?1.f:0.f;a.sx=.5f*W;a.sy=H-40;
+        }else if(a.mode==1){
             if(!s.steps&&!s.added)tank();
             if((a.reset&2)!=0)ball({.25f*W,23,D*(.33f+.34f*rnd())},{192,735,signedRand()*97},units(17));
             a.gravity=.43f*frame.gravity;
@@ -550,10 +598,23 @@ public:
                 ball({W*.22f,32,D*.57f},{117,660,-38},units(15));bottle=1;
             }
         }
-        setLedges(l,count);pushControl(a.dt);
+        setLedges(l,count);
         accum+=clamp(a.dt,0.f,.085f);
         constexpr F tick=1.f/100;
-        while(accum>=tick-.000001f){step(tick);accum-=tick;}
+        int steps=int((accum+.000001f)/tick);
+        // Input can arrive more slowly than the solver. Walk the stroke on
+        // each fixed step instead of discarding a large cursor displacement.
+        F startX=px,startY=py;
+        bool valid=a.x>=0&&a.x<=W&&a.y>=0&&a.y<=H+5;
+        if(!valid||px<0||px>W||py<0||py>H+5||
+           fabsf(a.x-px)>max(320.f,steps*62.f)||fabsf(a.y-py)>max(45.f,steps*14.f)){
+            startX=px=a.x;startY=py=a.y;rolling=0;stroke=0;
+        }
+        for(int i=1;i<=steps;i++){
+            F k=F(i)/steps;
+            pushControl(startX+(a.x-startX)*k,startY+(a.y-startY)*k,tick);
+            step(tick);accum-=tick;
+        }
         stats();
     }
 #include "Surface3D.inl"

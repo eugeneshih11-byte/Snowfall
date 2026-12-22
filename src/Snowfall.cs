@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("13.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("13.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("13.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("13.1.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -1956,7 +1956,7 @@ partial class Drift : FrameworkElement {
         Volume3.Verify();
         VerifyDesktop();VolumeLab.Verify();
         var deskPreview=new WeatherDesk(new Tuning(),delegate{},delegate(string name){});
-        deskPreview.VolumeStatus("3D   雪粒 0   水粒 0   雪球 0");
+        deskPreview.VerifySwitch();
         for(int page=0;page<5;page++)deskPreview.Snapshot(page,"panel"+page+".png");
         deskPreview.Close();
         Console.WriteLine("PASS complete");
@@ -2038,7 +2038,7 @@ class Snow : Window {
     readonly Tuning settings=Tuning.Read(Tuning.Location);
     WeatherDesk panel;
     VolumeLab lab;
-    F.ToolStripMenuItem pauseMenu,previewMenu,autoMenu,strongMenu,lightMenu;
+    F.ToolStripMenuItem pauseMenu,previewMenu,autoMenu,strongMenu,lightMenu,volumeMenu;
     double saveAt=double.PositiveInfinity;
     Rect clipped=Rect.Empty;
     void PublishSettings(){
@@ -2046,13 +2046,23 @@ class Snow : Window {
         taskPreview.paused=paused||!previewMenu.Checked;
         autoMenu.Checked=settings.Is("auto");strongMenu.Checked=settings.Is("strong");
         lightMenu.Checked=settings["flakes"]==32;
+        volumeMenu.Checked=settings.Is("volume");
+        if(!volumeMenu.Checked&&lab!=null)lab.Close();
+        if(panel!=null)panel.SyncMode();
         pauseMenu.Text=paused?"繼續飄雪":"暫停飄雪";
         if(!play.Checked){drift.Release();grip.Hide();}
     }
     void Changed(){
+        bool switching=settings.Is("volume")!=drift.InVolume;
+        if(switching){
+            drift.Release();
+            if(grip.IsMouseCaptured)grip.ReleaseMouseCapture();
+            grip.Hide();
+        }
         drift.Configure();PublishSettings();
         saveAt=watch.Elapsed.TotalSeconds+.32;
         if(panel!=null)panel.SaveStatus("已套用，正在儲存…");
+        if(switching)SaveNow();
     }
     void SaveNow(){
         if(double.IsPositiveInfinity(saveAt))return;
@@ -2085,6 +2095,7 @@ class Snow : Window {
     }
     void Command(string command){
         if(command=="lab"){
+            if(!settings.Is("volume")||!drift.InVolume)return;
             if(lab==null){
                 lab=new VolumeLab(settings);lab.Icon=panel.Icon;
                 lab.Closed+=delegate{lab=null;};lab.Show();
@@ -2143,6 +2154,9 @@ class Snow : Window {
         }
         SetupGrip();var menu=new F.ContextMenuStrip();
         menu.Items.Add("開啟雪景設定",null,delegate{OpenDesk();});
+        volumeMenu=new F.ToolStripMenuItem("3D 模擬"){CheckOnClick=true};
+        volumeMenu.Click+=delegate{MenuChange("volume",volumeMenu.Checked?1:0);};
+        menu.Items.Add(volumeMenu);
         menu.Items.Add(new F.ToolStripSeparator());
         previewMenu=new F.ToolStripMenuItem("辨識工作列預覽邊緣"){CheckOnClick=true};
         previewMenu.Click+=delegate{MenuChange("preview",previewMenu.Checked?1:0);};
@@ -2179,7 +2193,7 @@ class Snow : Window {
             if(stop.WaitOne(0)){Close();return;}
             if(open.WaitOne(0))OpenDesk();
             if(watch.Elapsed.TotalSeconds>=saveAt)SaveNow();
-            if(panel!=null)panel.VolumeStatus(drift.VolumeLabel);
+            if(panel!=null&&panel.ShowVolumeStats)panel.VolumeStatus(drift.VolumeLabel);
             if(paused)return;
             if(area!=SystemParameters.WorkArea)ResizeArea();
             PositionSnow();var p=F.Cursor.Position;var m=PointFromScreen(new Point(p.X,p.Y));
@@ -2379,7 +2393,7 @@ sealed class Tuning {
         new Option(3,"maxRadius","滾球半徑上限","控制直接滾雪時能長到多大",12,72,1,43," px"),
         new Option(3,"throw","拋擲力道","調整放開滑鼠時的初速度",25,180,5,100,"%"),
         new Option(3,"merge","大小雪球融合","大球緩慢碰到小球時吸收小球",0,1,1,1,"switch"),
-        new Option(4,"volume","三維桌面雪景","切換模擬會重新鋪雪，關閉可回到二維",0,1,1,1,"switch"),
+        new Option(4,"volume","3D 模擬","關閉會回到 2D 並關閉試驗場，兩種模式的積雪分開計算",0,1,1,0,"switch"),
         new Option(4,"spacing","雪粒間距","間距越小，粒子越細。改動會重建場景",3,7,1,5," px"),
         new Option(4,"tank","桌面景深","前後方向的空間。改動會重建場景",36,108,6,54," px"),
         new Option(4,"loops","求解次數","每次物理更新中校正水壓與接觸的次數",2,8,1,3," 次"),
@@ -2850,6 +2864,9 @@ sealed class WeatherDesk : Window {
         "M12 18 A6.2 6.2 0 1 0 12 5.6 A6.2 6.2 0 1 0 12 18 M9 11 Q9.5 9 11.5 9 M1 3 H8 M1 7 H4 M1 11 H2",
         "M10 1 L18 5.4 18 14.6 10 19 2 14.6 2 5.4 Z M2 5.4 L10 10 18 5.4 M10 10 V19"};
     readonly C.Button[] nav=new C.Button[5];
+    readonly C.CheckBox modeSwitch=new C.CheckBox{VerticalAlignment=VerticalAlignment.Center};
+    C.CheckBox pageSwitch;
+    public bool ShowVolumeStats{get{return page==4&&WindowState!=WindowState.Minimized;}}
     C.Button laboratory;
     readonly C.TextBlock particleCount=Text("3D",11,"#84BFCA",false);
     readonly C.TextBlock current=Text("一般飄雪",17,"#F4FBFF",true);
@@ -2901,11 +2918,19 @@ sealed class WeatherDesk : Window {
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
         brand.Children.Add(word);brand.Children.Add(Text("桌面雪景",13,"#93ACC4",false));
-        var build=Text("v13",11,"#82C9D1",true);
+        var build=Text("v13.1",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
         var caps=Row();caps.Margin=new Thickness(0,0,7,0);
+        var mode=Row();mode.Margin=new Thickness(6,0,19,0);
+        var modeTitle=Text("3D 模擬",13,"#D6E6F5",true);modeTitle.Margin=new Thickness(0,0,10,0);
+        mode.Children.Add(modeTitle);mode.Children.Add(modeSwitch);
+        NameControl(modeSwitch,"3D 模擬總開關","關閉可切回 2D，繼續飄雪、滾球和融雪");
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(modeSwitch,true);
+        modeSwitch.Click+=delegate{SetMode(modeSwitch.IsChecked==true);};
+        caps.Children.Add(mode);
+        caps.Children.Add(new C.Border{Width=1,Height=19,Margin=new Thickness(0,0,8,0),Background=Ink("#2B415A")});
         foreach(string key in new[]{"最小化","關閉設定"}){
             bool minimize=key=="最小化";var b=Button(key);b.Padding=new Thickness(0);b.Width=43;
             b.Background=Brushes.Transparent;b.ToolTip=key;b.Content=NavSymbol(minimize?"M4,10 H16":"M4,4 L16,16 M4,16 L16,4","#BBD1E3",18);
@@ -2978,7 +3003,10 @@ sealed class WeatherDesk : Window {
             var box=new C.CheckBox{IsChecked=model.Is(option.key),VerticalAlignment=VerticalAlignment.Center,
                 HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,3,0)};
             NameControl(box,option.title,option.hint);
-            box.Click+=delegate{model.Set(option.key,box.IsChecked==true?1:0);changed();};
+            if(option.key=="volume"){
+                pageSwitch=box;
+                box.Click+=delegate{SetMode(box.IsChecked==true);};
+            }else box.Click+=delegate{model.Set(option.key,box.IsChecked==true?1:0);changed();};
             C.Grid.SetColumn(box,2);panel.Children.Add(box);
         }else{
             var slider=new C.Slider{Minimum=option.min,Maximum=option.max,TickFrequency=option.step,SmallChange=option.step,
@@ -3005,15 +3033,44 @@ sealed class WeatherDesk : Window {
             var t=Text(titles[k],14,selected?"#9EECE8":"#B6CADD",selected);
             t.Margin=new Thickness(13,0,0,0);view.Children.Add(t);nav[k].Content=view;
         }
-        rows.Children.Clear();
+        rows.Children.Clear();pageSwitch=null;
         foreach(var option in Tuning.Options)if(option.page==page){
             if(rows.Children.Count>0)rows.Children.Add(Line());
             AddSetting(option);
         }
         scroller.ScrollToTop();
+        SyncMode();
+    }
+    void SetMode(bool active){
+        model.Set("volume",active?1:0);SyncMode();changed();
+    }
+    public void SyncMode(){
+        bool active=model.Is("volume");
+        modeSwitch.IsChecked=active;
+        if(pageSwitch!=null)pageSwitch.IsChecked=active;
+        laboratory.IsEnabled=active;
+        laboratory.Opacity=active?1:.48;
+        if(!active)particleCount.Text="目前使用 2D，開啟 3D 後即可進入試驗場";
+        else if(particleCount.Text.StartsWith("目前使用 2D"))particleCount.Text="3D 模擬已開啟";
+    }
+    internal void VerifySwitch(){
+        if(model.Is("volume")||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
+            throw new Exception("2D default");
+        SetMode(true);SelectPage(4);
+        if(pageSwitch.IsChecked!=true||!laboratory.IsEnabled||!model.Is("volume"))
+            throw new Exception("3D header");
+        SetMode(false);
+        if(pageSwitch.IsChecked!=false||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
+            throw new Exception("3D page");
+        model.Set("volume",1);SyncMode();
+        if(modeSwitch.IsChecked!=true||pageSwitch.IsChecked!=true)throw new Exception("3D tray");
+        model.Reset(4);SelectPage(4);
+        if(model.Is("volume")||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
+            throw new Exception("3D reset");
+        Console.WriteLine("PASS 2D default, synced 3D controls, lab availability and reset");
     }
     public void RefreshPage(){SelectPage(page);}
-    public void VolumeStatus(string status){if(page==4&&particleCount.Text!=status)particleCount.Text=status;}
+    public void VolumeStatus(string status){if(page==4&&model.Is("volume")&&particleCount.Text!=status)particleCount.Text=status;}
     public void SaveStatus(string s){save.Text=s;save.Foreground=Ink(s.Contains("無法")?"#FFB385":"#9AB7CC");}
     public void State(string weather,bool paused){
         var label=paused?"已暫停":weather;
@@ -3083,6 +3140,9 @@ partial class Drift {
             File.AppendAllText(temp,"flow=-9999\nheight=9999\nunknown=20\ncalm=oops\n");
             round=Tuning.Read(temp);
             if(round["flow"]!=70||round["height"]!=120||round["calm"]!=90)throw new Exception("range validation");
+            if(!round.Is("volume"))throw new Exception("3D setting lost");
+            round.Set("volume",0);
+            if(!round.Save(temp)||Tuning.Read(temp).Is("volume"))throw new Exception("2D setting lost");
             Console.WriteLine("PASS {0} settings saved, loaded, reset per page and range checked",Tuning.Options.Length);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
@@ -3281,6 +3341,9 @@ sealed class Volume3 : IDisposable {
     readonly int width,height;
     readonly object sync=new object();
     readonly AutoResetEvent signal=new AutoResetEvent(false);
+    readonly Thread worker;
+    const int MaxStroke=5;
+    readonly List<Frame> motion=new List<Frame>(MaxStroke-1);
     bool stopped,waiting,ready;
     Frame input;
     Ledge[] pending;
@@ -3296,21 +3359,26 @@ sealed class Volume3 : IDisposable {
         Balls=new Sphere[0];
         Image=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
         buffer=new int[width*height];
-        new Thread(Run){IsBackground=true,Name="Snowfall 3D"}.Start();
+        worker=new Thread(Run){IsBackground=true,Name="Snowfall 3D",Priority=ThreadPriority.BelowNormal};
+        worker.Start();
     }
+    internal bool WaitStopped(int milliseconds){return worker.Join(milliseconds);}
     void Run(){
         IntPtr scene=IntPtr.Zero;
         try{
             Check();
             var pixels=new int[width*height];var faces=new Sphere[128];
+            var samples=new Frame[MaxStroke];
             float oldSpacing=0,oldDepth=0;
             for(;;){
                 signal.WaitOne();
-                Frame f;Ledge[] strips;
+                Frame f;Ledge[] strips;int segments;
                 lock(sync){
                     if(stopped)break;
                     if(!waiting)continue;
                     f=input;strips=pending;waiting=false;
+                    motion.CopyTo(samples);segments=motion.Count;
+                    motion.Clear();samples[segments++]=f;
                 }
                 if(scene==IntPtr.Zero||f.spacing!=oldSpacing||f.depth!=oldDepth||(f.reset&1)!=0){
                     if(scene!=IntPtr.Zero){snow_destroy(scene);scene=IntPtr.Zero;}
@@ -3318,10 +3386,18 @@ sealed class Volume3 : IDisposable {
                     if(scene==IntPtr.Zero)throw new InvalidOperationException("volume size");
                     oldSpacing=f.spacing;oldDepth=f.depth;
                 }
-                Stats stats;
-                int count=snow_run(scene,ref f,strips,strips.Length,faces,faces.Length,out stats);
-                if(count<0||stats.live+stats.west+stats.east!=stats.added||float.IsNaN(stats.energy)||
-                    snow_pixels(scene,pixels,width,height)!=1)throw new InvalidOperationException("volume state");
+                // Retain bends and grab/release transitions when rendering falls
+                // behind. The batch still costs at most six physics substeps.
+                Stats stats=new Stats();int count=0;
+                for(int i=0;i<segments;i++){
+                    lock(sync){if(stopped)return;}
+                    samples[i].dt=Math.Min(.06f/segments,samples[i].dt);
+                    count=snow_run(scene,ref samples[i],strips,strips.Length,faces,faces.Length,out stats);
+                    if(count<0||stats.live+stats.west+stats.east!=stats.added||float.IsNaN(stats.energy))
+                        throw new InvalidOperationException("volume state");
+                }
+                lock(sync){if(stopped)break;}
+                if(snow_pixels(scene,pixels,width,height)!=1)throw new InvalidOperationException("volume image");
                 var snapshot=new Sphere[count];Array.Copy(faces,snapshot,count);
                 lock(sync){
                     if(stopped)break;
@@ -3336,8 +3412,13 @@ sealed class Volume3 : IDisposable {
         lock(sync){
             if(stopped)return false;
             if(waiting){
-                f.dt=Math.Min(.06f,f.dt+input.dt);
-                f.reset|=input.reset;
+                if(input.spacing!=f.spacing||input.depth!=f.depth||input.mode!=f.mode||(f.reset&1)!=0)motion.Clear();
+                else if(f.mode!=1&&(input.reset&3)==0&&(input.x!=f.x||input.y!=f.y||input.grab!=f.grab||
+                                    input.dragX!=f.dragX||input.dragY!=f.dragY)){
+                    if(motion.Count>=MaxStroke-1)motion.RemoveAt(1);
+                    motion.Add(input);
+                }else f.dt=Math.Min(.06f,f.dt+input.dt);
+                if((f.reset&1)==0)f.reset|=input.reset;
             }
             input=f;pending=strips;waiting=true;signal.Set();
             return Receive();
@@ -3407,22 +3488,52 @@ partial class Drift {
         }
     }
     bool volumeError;
+    // Advance an isolated desktop through the real frame queue. No pointer
+    // events are sent to the operating system by this test.
+    static void TestVolumeFrame(Drift desk,double x,double y){
+        desk.Step(.04,x,y);
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while(!desk.fluid.Receive()){
+            if(desk.fluid.Error!=null||timeout.ElapsedMilliseconds>4000)
+                throw new Exception("3D desktop frame: "+desk.fluid.Error);
+            Thread.Sleep(1);
+        }
+    }
     static void VerifyDesktop(){
         var config=new Tuning();
+        if(config.Is("volume"))throw new Exception("unexpected 3D default");
+        config.Set("volume",1);
         var desk=new Drift(640,404,config){Automatic=false};
         try{
             desk.Track(new Rect(90,270,460,93));
             desk.Windows(new List<Pane>{new Pane{id=(IntPtr)18,bounds=new Rect(75,126,485,100)}});
-            for(int i=0;i<600&&desk.fluid.Last.time<1.1;i++){
-                desk.Step(.04,-100,-100);Thread.Sleep(5);
-            }
+            for(int i=0;i<120;i++)TestVolumeFrame(desk,-100,-100);
             if(desk.fluid==null||desk.fluid.Last.live<150||desk.fluid.Last.zmax-desk.fluid.Last.zmin<29)
                 throw new Exception("desktop particles");
+            for(int i=0;i<25;i++)TestVolumeFrame(desk,130+10*i,122);
+            if(desk.fluid.Balls.Length!=1||desk.fluid.Balls[0].x<320||desk.fluid.Balls[0].y>126)
+                throw new Exception("3D desktop swipe");
+            var q=desk.fluid.Balls[0];var center=new Point(q.x,q.y);
+            var hit=desk.Hit(center);
+            if(hit==null||hit.spatial!=q.key)throw new Exception("3D hit test");
+            desk.Grab(hit,center);
+            for(int i=0;i<14;i++){
+                var p=new Point(q.x-9*i,q.y);desk.Drag(p,.04);TestVolumeFrame(desk,p.X,p.Y);
+            }
+            var reversed=desk.fluid.Balls[0];
+            desk.Release();TestVolumeFrame(desk,-100,-100);
+            if(reversed.x>q.x-80||reversed.vx>=-60||desk.fluid.Balls[0].x>=reversed.x)
+                throw new Exception("3D desktop drag and release");
+            Console.WriteLine("PASS 3D desktop swipe, hit, reverse and coast, x={0:F1} -> {1:F1} -> {2:F1}",
+                              q.x,reversed.x,desk.fluid.Balls[0].x);
+            var previous=desk.fluid;
             config.Set("volume",0);desk.Configure();desk.Step(.04,42,40);
-            if(desk.InVolume)throw new Exception("2D toggle");
+            if(desk.InVolume||!previous.WaitStopped(4000))throw new Exception("2D toggle");
             config.Set("volume",1);desk.Configure();desk.Step(.04,42,40);
-            if(!desk.InVolume)throw new Exception("3D toggle");
-            Console.WriteLine("PASS desktop input, window and floor feed, 3D/2D switch and restart");
+            if(!desk.InVolume||desk.fluid==previous)throw new Exception("3D toggle");
+            previous=desk.fluid;config.Set("volume",0);desk.Configure();
+            if(!previous.WaitStopped(4000))throw new Exception("3D restart shutdown");
+            Console.WriteLine("PASS desktop input, window and floor feed, 3D/2D switch, restart and worker shutdown");
         }finally{desk.CloseVolume();}
     }
     public void CloseVolume(){
@@ -3519,6 +3630,37 @@ sealed class VolumeLab : Window {
     bool paused,manual,heat,dirty=true;
     int instruction=0;
     Point last;
+    const double PracticePitch=.22;
+    bool practice;
+    readonly Action switchScene;
+    int practiceGrab;
+    Point hand=new Point(-999,-999);
+    Vector offset;
+    // The practice camera faces the X axis without yaw. Undo the uniform
+    // letterbox and the native projection onto the centre of the snow bed.
+    static Point PracticePoint(Point p,double width,double height){
+        double scale=.92*Math.Min(width,height*1008/567)/372;
+        if(scale<=0)return new Point(-999,-999);
+        double x=186+(p.X-width*.5)/scale;
+        double y=198*.74+(p.Y-height*.5)/(scale*Math.Cos(PracticePitch));
+        return new Point(x,y>198&&y<208?198:y);
+    }
+    void PickPractice(){
+        double nearest=double.NegativeInfinity;
+        foreach(var q in sim.Balls){
+            var position=new Point(q.x,q.y+(q.z-27)*Math.Tan(PracticePitch));
+            if(q.z<=nearest||(position-hand).Length>q.r+2)continue;
+            practiceGrab=q.key;nearest=q.z;offset=new Point(q.x,q.y)-hand;
+        }
+    }
+    void PracticeInput(ref Volume3.Frame frame){
+        frame.depth=54;frame.mode=2;frame.turn=0;frame.pitch=(float)PracticePitch;
+        if(paused)return;
+        frame.x=(float)hand.X;frame.y=(float)hand.Y;
+        frame.grab=practiceGrab;
+        frame.dragX=(float)Math.Max(0,Math.Min(372,hand.X+offset.X));
+        frame.dragY=(float)Math.Max(0,Math.Min(198,hand.Y+offset.Y));
+    }
     void Update(){
         if(WindowState==WindowState.Minimized)return;
         var state=sim.Last;
@@ -3526,6 +3668,7 @@ sealed class VolumeLab : Window {
         var frame=Volume3.Settings(tuning);
         frame.reset=instruction|(heat?4:0);frame.turn=(float)yaw;frame.pitch=(float)pitch;
         frame.dt=paused?0:.03f;frame.depth=116;frame.mode=1;frame.alpha=Math.Max(.35f,frame.alpha);
+        if(practice)PracticeInput(ref frame);
         if(!paused||dirty||instruction!=0||sim.Last.steps<1){
             dirty=false;instruction=0;
             sim.Update(frame,new Volume3.Ledge[0]);
@@ -3533,10 +3676,11 @@ sealed class VolumeLab : Window {
         if(sim.Error!=null){title.Text="無法開啟三維模擬";status.Text=sim.Error;tick.Stop();return;}
         state=sim.Last;
         string phase=state.time<2.1?"撞擊與堆積":state.time<4.4?"水流分岔":state.time<9.5?"日照融雪":"兩端排水";
+        if(practice)phase="試滾雪球";
         if(heat)phase="加熱與排水";
         title.Text=string.Format("{0}     {1:F2} s",phase,state.time);
         status.Text=string.Format("雪粒  {0:N0}      水粒  {1:N0}      球內  {2:N0}      已排出  {3:N0}",state.snow,state.water,state.packed,state.west+state.east);
-        if(state.time>14&&state.live==0&&!paused){instruction=1;heat=false;}
+        if(!practice&&state.time>14&&state.live==0&&!paused){instruction=1;heat=false;}
     }
     public VolumeLab(Tuning values){
         tuning=values;
@@ -3548,29 +3692,60 @@ sealed class VolumeLab : Window {
         var header=new C.DockPanel{Margin=new Thickness(22,0,22,0),Height=62};
         header.Children.Add(title);status.HorizontalAlignment=HorizontalAlignment.Right;header.Children.Add(status);
         C.DockPanel.SetDock(header,C.Dock.Top);root.Children.Add(header);
+        root.Background=Background;
         var bar=new C.DockPanel{Margin=new Thickness(22,0,21,0),Height=65};
         C.DockPanel.SetDock(actions,C.Dock.Right);bar.Children.Add(actions);
-        C.Button pause=null;
+        C.Button pause=null,mode=null,rotate=null;
+        var hint=new C.TextBlock{Text="拖曳畫面可從不同角度觀察",FontSize=13,Foreground=ColorOf("#96B3CE"),
+            VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        Action restart=delegate{
+            heat=false;instruction=1;paused=false;practiceGrab=0;hand=new Point(-999,-999);
+            pause.Content="暫停";AutomationProperties.SetName(pause,"暫停");
+        };
+        switchScene=delegate{
+            practice=!practice;restart();
+            mode.Content=practice?"回到水槽":"試滾雪球";
+            AutomationProperties.SetName(mode,(string)mode.Content);
+            hint.Text=practice?"滑過雪面滾球，按住左鍵可拾起或拋出":"拖曳畫面可從不同角度觀察";
+            rotate.Visibility=practice?Visibility.Collapsed:Visibility.Visible;
+            stage.Cursor=practice?System.Windows.Input.Cursors.Hand:System.Windows.Input.Cursors.SizeAll;
+        };
+        mode=Button("試滾雪球",switchScene);
         pause=Button("暫停",delegate{paused=!paused;pause.Content=paused?"繼續":"暫停";AutomationProperties.SetName(pause,(string)pause.Content);});
         Button("投雪球",delegate{instruction|=2;dirty=true;});
         Button("加速融雪",delegate{heat=true;dirty=true;});
-        Button("自動視角",delegate{manual=false;dirty=true;});
-        Button("重新開始",delegate{heat=false;instruction=1;paused=false;pause.Content="暫停";AutomationProperties.SetName(pause,"暫停");});
-        bar.Children.Add(new C.TextBlock{Text="拖曳畫面可從不同角度觀察",FontSize=13,Foreground=ColorOf("#96B3CE"),
-            VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});
+        rotate=Button("自動視角",delegate{manual=false;dirty=true;});
+        Button("重新開始",restart);
+        bar.Children.Add(hint);
         C.DockPanel.SetDock(bar,C.Dock.Bottom);root.Children.Add(bar);stage.Source=sim.Image;
         stage.MouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(practice){
+                if(paused)return;
+                hand=PracticePoint(e.GetPosition(stage),stage.ActualWidth,stage.ActualHeight);
+                if(stage.CaptureMouse())PickPractice();
+                return;
+            }
             manual=true;last=e.GetPosition(stage);stage.CaptureMouse();
         };
         stage.MouseMove+=delegate(object sender,System.Windows.Input.MouseEventArgs e){
+            if(practice){hand=PracticePoint(e.GetPosition(stage),stage.ActualWidth,stage.ActualHeight);return;}
             if(!stage.IsMouseCaptured)return;
             var point=e.GetPosition(stage);yaw+=(point.X-last.X)*.008;
             pitch=Math.Max(.19,Math.Min(1.34,pitch+(point.Y-last.Y)*.006));
             last=point;dirty=true;
         };
+        stage.MouseLeave+=delegate{if(!stage.IsMouseCaptured)hand=new Point(-999,-999);};
+        stage.LostMouseCapture+=delegate{practiceGrab=0;hand=new Point(-999,-999);};
         stage.MouseLeftButtonUp+=delegate{stage.ReleaseMouseCapture();};
         root.Children.Add(stage);Content=root;tick.Tick+=delegate{Update();};
         Loaded+=delegate{tick.Start();};Closed+=delegate{tick.Stop();sim.Dispose();};
+    }
+    void Photograph(string file){
+        root.Measure(new Size(980,610));root.Arrange(new Rect(0,0,980,610));root.UpdateLayout();
+        var image=new RenderTargetBitmap(980,610,96,96,PixelFormats.Pbgra32);
+        image.Render(root);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+        using(var stream=File.Create(file))png.Save(stream);
     }
     internal static void Verify(){
         var lab=new VolumeLab(new Tuning());
@@ -3580,12 +3755,26 @@ sealed class VolumeLab : Window {
             }
             if(lab.sim.Error!=null||lab.sim.Last.live<4000)throw new Exception("3D inspection window");
             lab.paused=true;lab.manual=true;lab.pitch=.7;lab.yaw=.39;lab.dirty=true;lab.Update();
-            lab.root.Measure(new Size(980,610));lab.root.Arrange(new Rect(0,0,980,610));lab.root.UpdateLayout();
-            var image=new RenderTargetBitmap(980,610,96,96,PixelFormats.Pbgra32);
-            image.Render(lab.root);
-            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
-            using(var stream=File.Create("lab13.png"))png.Save(stream);
+            lab.Photograph("lab13.png");
             Console.WriteLine("PASS 3D inspection window, counts and WPF render");
+            lab.switchScene();
+            for(int i=0;i<800;i++){
+                lab.Update();Thread.Sleep(6);
+                if(lab.sim.Last.water==0&&lab.sim.Last.steps>=20)break;
+            }
+            if(lab.sim.Last.water!=0||lab.sim.Last.snow<500||lab.sim.Balls.Length!=1)
+                throw new Exception("practice scene");
+            var ball=lab.sim.Balls[0];
+            lab.hand=PracticePoint(new Point(504+(ball.x-186)*.92*1008/372,
+                283.5+(ball.y-198*.74)*Math.Cos(PracticePitch)*.92*1008/372),1008,567);
+            lab.PickPractice();
+            if(lab.practiceGrab!=ball.key)throw new Exception("practice projection");
+            lab.practiceGrab=0;lab.Photograph("practice.png");
+            lab.switchScene();
+            if(lab.practice||lab.instruction!=1)throw new Exception("tank restart");
+            Console.WriteLine("PASS 3D practice scene, projected pickup and return to tank");
         }finally{lab.Close();}
+        if(!lab.sim.WaitStopped(4000))throw new Exception("3D lab worker shutdown");
+        Console.WriteLine("PASS 3D lab worker shutdown");
     }
 }

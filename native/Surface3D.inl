@@ -3,6 +3,9 @@
     struct Pixel { F ice,water,thickness,shade; int kind; };
     vector<Pixel> pixels;
     vector<F> filtered;
+    // Splatting records each covered pixel once. Empty desktop regions never
+    // need a filter pass. Water can also cover an already shaded snow pixel.
+    vector<int> covered,wet;
     int iw=0,ih=0;
     F cs=1,sn=0,ct=1,st=0,scale=1;
     static uint32_t color(F r,F green,F blue,F alpha=1){
@@ -43,7 +46,7 @@
             F band=(1-z/D)*.42f+.43f;
             F spec=a.sun*expf(-sq((col-a.sx)/65)-sq((z-D*.3f)/65));
             F edge=sat(.12f*min(min(col,W-col),min(z,D-z)));
-            F shadow=expf(-sq((col-W*.555f)/30)-sq((z-D*.52f)/24));
+            F shadow=a.mode==1?expf(-sq((col-W*.555f)/30)-sq((z-D*.52f)/24)):0;
             F val=band*(.83f+.17f*edge)*(1-.68f*shadow);
             out[x+y*iw]=color(15+23*val+33*spec,26+46*val+21*spec,38+52*val+9*spec);
         }
@@ -60,7 +63,7 @@
                 line(out,V(x2,H-64,0),V(x2,H-64,D),color(49,83,103));
             }
         }
-        if(t<2.1f){
+        if(a.mode==1&&t<2.1f){
             F x=W*.318f;
             line(out,{x,H,0},{x,H-55,0},color(142,210,224));
             line(out,{x,H,D},{x,H-55,D},color(142,210,224));
@@ -77,12 +80,18 @@
             F z2=sq(r)-sq(px)-sq(py);
             if(z2<0)continue;
             F z=sqrtf(z2),depth=c.z+z;
-            auto& p=pixels[x+y*iw];
+            int index=x+y*iw;
+            auto& p=pixels[index];
             if(kind==1){
                 if(depth<=p.ice)continue;
+                if(p.water<=-1e5f){
+                    wet.push_back(index);
+                    if(p.ice<=-1e5f)covered.push_back(index);
+                }
                 p.thickness+=z*1.35f;
                 p.water=max(p.water,depth);
             }else if(depth>p.ice){
+                if(p.ice<=-1e5f)covered.push_back(index);
                 p.ice=depth;p.shade=shade;p.kind=kind;
                 if(globe){
                     V n=local(V(px,py,z)*(1/r));
@@ -95,13 +104,12 @@
     }
     void smooth(bool liquid,int pass){
         F cutoff=scale*d*(liquid?1.7f:1.72f);
-        const F empty=-1e5f;
+        const auto& active=liquid?wet:covered;
         for(int k=0;k<pass;k++){
             int jump=a.mode?(k<2?1:2):1;
             int stride=(k%2==0?1:iw)*jump;
-            for(int i=0;i<iw*ih;i++){
+            for(int i:active){
                 auto& p=pixels[i];F base=liquid?p.water:p.ice;
-                if(base<=empty)continue;
                 int x=i%iw,y=i/iw;
                 if(y<2*jump||y>=ih-2*jump||x<2*jump||x>=iw-2*jump){filtered[i]=base;continue;}
                 F sum=base*2,wt=2;
@@ -113,9 +121,9 @@
                 }
                 filtered[i]=sum/wt;
             }
-            for(int i=0;i<iw*ih;i++){
+            for(int i:active){
                 F& base=liquid?pixels[i].water:pixels[i].ice;
-                if(base>empty)base=filtered[i];
+                base=filtered[i];
             }
         }
     }
@@ -140,8 +148,11 @@
         }else{
             scale=F(iw)/W;memset(out,0,size_t(iw)*ih*4);
         }
-        pixels.assign(size_t(iw)*ih,Pixel{-1e5f,-1e5f,0,0,0});filtered.resize(pixels.size());
-        if(a.mode)splat(V(W*.54f,H-5,D*.5f),19,3,.55f);
+        const Pixel clear{-1e5f,-1e5f,0,0,0};
+        if(pixels.size()!=size_t(iw)*ih)pixels.assign(size_t(iw)*ih,clear);
+        else for(int k:covered)pixels[k]=clear;
+        covered.clear();wet.clear();filtered.resize(pixels.size());
+        if(a.mode==1)splat(V(W*.54f,H-5,D*.5f),19,3,.55f);
         for(auto& q:b)splat(q.x,q.r,2,.95f,&q);
         for(auto& p:g)if(!p.water){
             F grain=F((p.id*266991u)%31)*.0011f;
@@ -156,9 +167,10 @@
         }
         if(hasWater)smooth(true,a.mode?8:4);
         V lightDir(-.39f,-.78f,.487f);
-        for(int y=1;y<ih-1;y++)for(int x=1;x<iw-1;x++){
-            int k=x+y*iw;auto& p=pixels[k];
-            if(p.ice<=-1e5f&&p.water<=-1e5f)continue;
+        for(int k:covered){
+            int x=k%iw,y=k/iw;
+            if(x==0||x>=iw-1||y==0||y>=ih-1)continue;
+            auto& p=pixels[k];
             uint32_t base=out[k];
             F noise=F(((x*378551u)^(y*999053u))%103)/103-.5f;
             if(p.ice>-1e5f){
