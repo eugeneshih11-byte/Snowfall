@@ -135,6 +135,8 @@ public:
     vector<Globe> b;
     vector<Flight> departures;
     vector<Ledge> ledges;
+    struct SupportMotion {int key;F sampled,speed;};
+    vector<SupportMotion> supports;
     SceneJobs jobs;
     // A pair belongs to its rightmost cell. Even bands touch only their
     // own cells and the last column of the odd band to the left, and vice
@@ -191,21 +193,59 @@ public:
             add(V(x,y,z)+V(signedRand(),signedRand(),signedRand())*(gap*.025f),{},wet);
     }
     void setLedges(const Ledge* l,int n){
-        // Treat separated visible strips as parts of the same moving ledge.
         if(n==int(ledges.size())&&(!n||memcmp(l,ledges.data(),n*sizeof(Ledge))==0))return;
-        auto shift=[&](V& p,int& key){
-            if(key<=0)return;
-            const Ledge* old=nullptr;
-            for(auto& e:ledges)if(e.key==key){old=&e;break;}
-            if(!old)return;
-            for(int j=0;j<n;j++)if(l[j].key==key){
-                F x=l[j].base+(p.x-old->base)*l[j].span/max(1.f,old->span);
-                if(x>=l[j].x0&&x<=l[j].x1){p.x=x;p.y+=l[j].y-old->y;return;}
+        // Keep material in world coordinates. A surface can push up and
+        // apply a bounded tangential impulse, but it cannot pull down.
+        struct Move {int key;F y,dy,carry,impulse;bool split;};
+        vector<Move> moves;
+        vector<SupportMotion> active;
+        for(int j=0;j<n;j++){
+            const auto& edge=l[j];
+            if(any_of(active.begin(),active.end(),[&](const SupportMotion& m){return m.key==edge.key;}))continue;
+            auto old=find_if(ledges.begin(),ledges.end(),[&](const Ledge& e){return e.key==edge.key;});
+            auto prior=find_if(supports.begin(),supports.end(),[&](const SupportMotion& m){return m.key==edge.key;});
+            SupportMotion motion{edge.key,t,0};
+            if(prior!=supports.end())motion=*prior;
+            if(old!=ledges.end()){
+                F dx=fabsf(edge.span-old->span)<.6f?edge.base-old->base:0,dy=edge.y-old->y;
+                F dt=clamp(t-motion.sampled,.012f,.085f);
+                if(t-motion.sampled>.15f)motion.speed=0;
+                F gravity=1420*a.gravity,cap=.64f*gravity*dt;
+                F carry=0,dv=0;
+                if(dx||dy||old->span!=edge.span){
+                    F start=motion.speed;
+                    motion.sampled=t;
+                    motion.speed+=clamp(clamp(dx/dt,-95.f,95.f)-start,-cap,cap);
+                    carry=clamp((start+motion.speed)*.5f*dt,min(0.f,dx),max(0.f,dx));
+                    if(fabsf(dx)<=.5f*cap*dt)carry=dx;
+                    dv=clamp(dx/dt*.22f,-cap*.42f,cap*.42f);
+                }
+                bool split=dy>max(.8f,.5f*gravity*dt*dt)||dy< -max(18.f,dt*540);
+                if(split)motion.speed=0;
+                moves.push_back({edge.key,old->y,dy,carry,dv,split});
             }
+            active.push_back(motion);
+        }
+        auto move=[&](V& p,V& v,int& key,bool ball,bool wet){
+            if(key<=0)return;
+            auto m=find_if(moves.begin(),moves.end(),[&](const Move& e){return e.key==key;});
+            if(m==moves.end()||m->split){key=0;return;}
+            if((!ball&&fabsf(v.y)>82)||p.y>m->y+.5f||p.y<m->y-a.limit-a.maxRadius-4){key=0;return;}
+            F x=p.x+(ball?0:m->carry*(wet?.14f:1.f));
+            for(int j=0;j<n;j++)if(l[j].key==key&&x>=l[j].x0&&x<=l[j].x1&&p.z>=l[j].z0&&p.z<=l[j].z1){
+                p.x=x;p.y+=min(0.f,m->dy);
+                if(ball)v.x+=m->impulse;
+                return;
+            }
+            if(!ball)v.x+=m->impulse;
             key=0;
         };
-        for(auto& p:g)shift(p.x,p.bed);
-        for(auto& q:b)shift(q.x,q.bed);
+        for(auto& p:g)move(p.x,p.v,p.bed,false,p.water);
+        for(auto& q:b)if(q.bed>0){
+            move(q.x,q.v,q.bed,true,false);
+            if(!q.bed)q.ground=0;
+        }
+        supports.swap(active);
         ledges.clear();if(n)ledges.assign(l,l+n);
     }
     int cell(V p)const{

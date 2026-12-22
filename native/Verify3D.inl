@@ -143,11 +143,14 @@ static void mechanics(){
     drop.ball({233,165,29},{162,0,0},drop.units(20));
     for(int k=0;k<28;k++){drop.run(f,shelves,2);audit(drop);}
     expect(drop.s.balls==1&&drop.b[0].bed==2&&drop.b[0].ground>0,"ledge cascade");
+    F before=drop.b[0].x.y;
     shelves[1].y+=12;drop.run(f,shelves,2);
-    expect(drop.b[0].x.y>264,"window tracking");
+    expect(!drop.b.empty()&&drop.b[0].x.y<before+3&&drop.b[0].v.y>0&&!drop.b[0].bed,"downward ledge must not pull");
+    for(int i=0;i<9;i++)drop.run(f,shelves,2);
+    expect(!drop.b.empty()&&drop.b[0].bed==2,"ball catches lowered window");
     for(int k=0;k<55;k++){drop.run(f,nullptr,0);audit(drop);}
     expect(drop.s.balls==1||drop.s.broken,"shelf removal");
-    puts("PASS 3D ledge fall, next ledge, window tracking and removal");
+    puts("PASS 3D ledge fall, next ledge, separation, recapture and removal");
     Sim held(520,410,60,5);
     auto& q=held.ball({185,205,30},{},held.units(22));f.grab=q.id;
     for(int j=0;j<18;j++){
@@ -168,6 +171,33 @@ static void mechanics(){
     for(int k=0;k<45;k++){heat.run(f,nullptr,0);audit(heat);}
     expect(!heat.s.balls&&heat.s.thawed==heat.s.added,"held sun");
     puts("PASS 3D solar melt and release into water");
+}
+static void movingWindows(){
+    for(int fast:{0,1}){
+        F d=fast?7.f:5.f,depth=fast?36.f:54.f;
+        Sim sim(1080,600,depth,d);
+        Frame f=init();f.spacing=d;f.depth=depth;f.loops=fast?2:3;f.fast=fast;
+        Ledge rails[]={{40,380,120,0,depth,40,340,1},{20,470,285,0,depth,20,450,2}};
+        sim.lattice({64,120-d*.99f,0},{294,d,depth-d*.4f},false);
+        for(auto& p:sim.g){p.bed=1;p.age=2;}
+        for(int i=0;i<8;i++)sim.run(f,rails,2);
+        int total=sim.s.live;
+        F start=sim.g[0].x.x;
+        rails[0].x0++;rails[0].x1++;rails[0].base++;
+        sim.setLedges(rails,2);
+        expect(fabsf(sim.g[0].x.x-start-1)<.01,"slow 3D traction");
+        rails[0].x0+=535;rails[0].x1+=535;rails[0].base+=535;
+        sim.run(f,rails,2);audit(sim);
+        for(auto& p:sim.g)expect(p.x.x<390&&p.x.y<130&&p.bed!=1,"3D shelf teleport");
+        for(int i=0;i<58;i++){sim.run(f,rails,2);audit(sim);}
+        int caught=0;for(auto& p:sim.g)if(p.bed==2&&p.x.y>240&&p.x.y<=285)caught++;
+        expect(caught>total*.94f&&sim.s.live==total,"3D lower support and mass");
+        F held=sim.g[0].x.x;
+        rails[1].span+=250;rails[1].x1+=250;
+        sim.setLedges(rails,2);
+        expect(fabsf(sim.g[0].x.x-held)<.01,"3D width stretches snow");
+    }
+    puts("PASS 3D moving shelf, edge loss, lower catch and unchanged mass in both quality modes");
 }
 static void verifyBands(){
     Sim v(420,212,54,5);
@@ -215,6 +245,7 @@ static void verifyBands(){
     puts("PASS smooth 3D desktop roll, 80 percent raster and mass conservation");
 }
 int main(){
+    movingWindows();
     verifyBands();
     crossScreens();
     desktopStrokes();

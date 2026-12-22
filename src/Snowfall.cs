@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("15.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("15.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("15.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("15.0.1.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -442,7 +442,7 @@ partial class Drift : FrameworkElement {
                 s.preview=true;
 
             }
-            s.MoveTo(x,Math.Max(10,b.Top+.5),width,balls);
+            s.MoveTo(x,Math.Max(10,b.Top+.5),width,this);
             s.pieces=new List<Rect>();
             if(b.Top>=-12&&s.y<h-4){
                 double l=Math.Max(0,x),r=Math.Min(w,x+width);
@@ -462,7 +462,7 @@ partial class Drift : FrameworkElement {
         }
         foreach(var id in gone){
             var s=windows[id];
-            foreach(var q in balls)if(q.bed==s){q.bed=null;q.u=0;}
+            s.MoveTo(s.x,s.y,s.w,this,true);
             windows.Remove(id);
         }
     }
@@ -689,19 +689,74 @@ partial class Drift : FrameworkElement {
         double unstable;
         public double heightLimit=64,maxBall=43;
         double Peak(int i){return Math.Min(Ceiling,(53+1.04*(cap[i]-12)+fringe[i])*(heightLimit/64));}
-        public void MoveTo(double left,double top,double width,List<Orb> balls){
-            if(x==left&&w==width&&y==top)return;
-            double scale=w/width,dy=top-y;
-            foreach(var q in balls)if(q.bed==this){
-                q.x=left+(q.x-x)/scale;q.y+=dy;if(q.body!=null)q.body.SetTransform(Vec(q.x,q.y),(float)q.angle);
+        double sampled=-1,driftSpeed;
+        double[] shifted;
+        public void MoveTo(double left,double top,double width,Drift scene,bool removed=false){
+            if(width<=0)return;
+            double elapsed=scene.phase-sampled;
+            double dt=elapsed>0?Limit(elapsed,.012,.085):.064;
+            sampled=scene.phase;
+            if(!removed&&x==left&&w==width&&y==top){driftSpeed=0;return;}
+            // Windows are sampled surfaces. Only friction can impart sideways
+            // momentum. A receding surface cannot exert a downward pull.
+            double dy=top-y,dx=Math.Abs(width-w)<.6?left-x:0;
+            double gravity=Gravity*scene.gravityScale;
+            double budget=.64*gravity*dt;
+            double target=Limit(dx/dt,-95,95);
+            double initial=driftSpeed;
+            driftSpeed+=Limit(target-driftSpeed,-budget,budget);
+            double carry=Limit((initial+driftSpeed)*.5*dt,Math.Min(0,dx),Math.Max(0,dx));
+            if(Math.Abs(dx)<=.5*budget*dt)carry=dx;
+            bool lost=removed||dy>Math.Max(.8,.5*gravity*dt*dt)||dy< -Math.Max(18,dt*540);
+            if(lost){carry=0;driftSpeed=0;}
+            foreach(var q in scene.balls)if(q.bed==this){
+                if(lost||q.x<left||q.x>left+width||top<2*q.r){
+                    q.bed=q.support=null;q.free=0;
+                    if(q==scene.swept)scene.swept=null;
+                    continue;
+                }
+                if(dy<0){
+                    q.y+=dy;
+                    if(q.body!=null)q.body.SetTransform(Vec(q.x,q.y),(float)q.angle);
+                }
+                double dv=Limit((dx/dt-q.v)*.22,-budget*.42,budget*.42);
+                if(q.body!=null)q.body.ApplyLinearImpulse(Vec(dv*q.body.Mass,0),q.body.Position+Vec(0,q.r));
+                else q.v+=dv;
             }
-            x=left;w=width;y=top;
-            if(scale==1&&dy==0)return;
+            if(scene.InVolume||Total()<=0){x=left;w=width;y=top;return;}
+            // Keep the snow profile in desktop coordinates. A resize cannot
+            // stretch a mound. Unsupported mass becomes real falling pieces.
+            if(shifted==null)shifted=new double[321];
+            Array.Clear(shifted,0,shifted.Length);
+            double oldUnit=Unit,newUnit=width*24/320,amount=0,center=0,level=0;
+            double first=0,whole=Total()-stored;
             for(int i=0;i<=320;i++){
-                double fresh=snow[i]*scale;
-                snow[i]=Math.Min(fresh,Peak(i));
-                stored+=(fresh-snow[i])*Unit;
+                if(snow[i]<=0)continue;
+                double at=x+i*w/320+carry;
+                double volume=snow[i]*oldUnit*(1+stored/Math.Max(.000001,whole));
+                double k=(at-left)*320/width;
+                if(!lost&&k>=0&&k<=320){
+                    int bin=(int)k;double f=k-bin;
+                    shifted[bin]+=volume*(1-f)/newUnit;
+                    if(bin<320)shifted[bin+1]+=volume*f/newUnit;
+                    continue;
+                }
+                if(amount>0&&at-first>Math.Max(8,w/110)){
+                    scene.Shed(center/amount,level/amount,amount,driftSpeed);
+                    amount=center=level=0;
+                }
+                if(amount==0)first=at;
+                amount+=volume;center+=at*volume;level+=(y-snow[i]*.53)*volume;
             }
+            if(amount>0)scene.Shed(center/amount,level/amount,amount,driftSpeed);
+            if(whole<=0&&stored>0)scene.Shed(x+w*.5,y-2,stored,driftSpeed);
+            var swap=snow;snow=shifted;shifted=swap;
+            stored=0;x=left;w=width;y=top;
+            for(int i=0;i<=320;i++){
+                double excess=Math.Max(0,snow[i]-Peak(i));
+                stored+=excess*newUnit;snow[i]-=excess;
+            }
+            if(lost||Total()<.001)time=0;
             unstable=.45;
         }
         public readonly double[] render=new double[321],bottom=new double[321],fine=new double[321],fringe=new double[321];
@@ -909,7 +964,7 @@ partial class Drift : FrameworkElement {
             rim=Adjust(new Shelf(width,b.Top));
             rim.input=true;
         }
-        rim.MoveTo(b.Left+13,b.Top+.6,width,balls);
+        rim.MoveTo(b.Left+13,b.Top+.6,width,this);
         rim.pieces=null;
         foreach(var rect in popups){
             if(rect.Top>rim.y||rect.Bottom<rim.y)continue;
@@ -1076,6 +1131,14 @@ partial class Drift : FrameworkElement {
     readonly List<Fragment> fragments=new List<Fragment>();
     double released,returned;
     int breaks,fusions;
+    void Shed(double at,double level,double amount,double speed){
+        if(amount<=0)return;
+        double r=Limit(Radius(amount)*.5,.65,5.5);
+        var fragment=new Fragment{volume=amount,r=r,x=Limit(at,r,w-r),y=Math.Min(h-r,level),
+            v=speed+random.NextDouble()*14-7,u=-random.NextDouble()*15,
+            angle=random.NextDouble()*6.28,spin=random.NextDouble()*6-3};
+        released+=amount;fragments.Add(fragment);
+    }
     void Burst(Orb q,double speed,int wall=0){
 
         if(!balls.Remove(q))return;Detach(q);
@@ -1895,10 +1958,15 @@ partial class Drift : FrameworkElement {
         if(shot.breaks!=1||shot.balls.Count!=1||shot.fragments.Count==0)throw new Exception("air collision");
         Console.WriteLine("PASS high speed impact into another ball");
 
-        double old=deck.Total();deck.MoveTo(306,300,115,dry.balls);deck.Refill(.025);
-        double changed=deck.Total();deck.MoveTo(312,302,211,dry.balls);
-        if(Math.Abs(old-changed)>500||Math.Abs(changed-deck.Total())>.0001)throw new Exception("window scaling");
-        Console.WriteLine("PASS resized snowfield");
+        double old=deck.Total();deck.MoveTo(306,deck.y,115,dry);
+        double changed=deck.Total();
+        foreach(var fragment in dry.fragments)changed+=fragment.volume;
+        deck.MoveTo(306,deck.y,211,dry);
+        double widened=deck.Total();
+        foreach(var fragment in dry.fragments)widened+=fragment.volume;
+        if(Math.Abs(old-changed)>.0001||Math.Abs(changed-widened)>.0001||deck.snow[318]!=0)
+            throw new Exception("window scaling");
+        Console.WriteLine("PASS resize preserves mass and keeps the new edge bare");
 
         foreach(int direction in new int[]{-1,1}){
             serial=17;
@@ -2980,7 +3048,7 @@ sealed partial class WeatherDesk : Window {
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
         brand.Children.Add(word);brand.Children.Add(Text("控制中心",13,"#93ACC4",false));
-        var build=Text("v15",11,"#82C9D1",true);
+        var build=Text("v15.0.1",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
@@ -3222,7 +3290,47 @@ partial class Drift {
     }
 }
 partial class Drift {
+    static void TestMovingWindows(){
+        foreach(bool remove in new[]{false,true}){
+            var desk=new Drift(1100,660){Automatic=false};
+            var high=new Pane{id=(IntPtr)881,bounds=new Rect(55,110,350,90)};
+            var low=new Pane{id=(IntPtr)882,bounds=new Rect(15,315,460,100)};
+            var both=new List<Pane>{high,low};
+            desk.Windows(both);
+            var bank=desk.windows[high.id];var lower=desk.windows[low.id];
+            for(int i=0;i<=320;i++)bank.snow[i]=7+3*Math.Sin(i*.04);
+            double start=bank.Total();
+            var ball=new Orb{r=11,x=231,y=bank.y-21,bed=bank};desk.balls.Add(ball);
+            double originalBallMass=ball.Mass;
+            if(remove)both.RemoveAt(0);else high.bounds.Offset(560,0);
+            desk.Windows(both);
+            double falling=0;foreach(var f in desk.fragments)falling+=f.volume;
+            if(bank.Total()>.0001||Math.Abs(falling-start)>.0001||ball.x!=231||ball.bed!=null)
+                throw new Exception("window carried detached material");
+            desk.Evolve(.13);
+            if(desk.fragments.Count==0||ball.y<95||lower.Total()>0)throw new Exception("floating bank");
+            for(int tick=0;tick<180;tick++)desk.Evolve(1.0/60);
+            double final=lower.Total()+desk.floor.Total();
+            foreach(var q in desk.balls)final+=q.Mass;
+            foreach(var piece in desk.fragments)final+=piece.volume;
+            if(desk.fragments.Count!=0||Math.Abs(final-start-originalBallMass)>.001||lower.Total()<start*.93)
+                throw new Exception("falling window snow "+final+" expected "+(start+originalBallMass)+
+                    " remaining "+desk.fragments.Count+" lower "+lower.Total()+" balls "+desk.balls.Count);
+        }
+        var sample=new Drift(950,510){Automatic=false};
+        sample.Track(new Rect(120,182,420,100));
+        var ridge=sample.rim;ridge.snow[96]=11;ridge.snow[270]=9;
+        double mass=ridge.Total(),x0=ridge.x;
+        sample.Track(new Rect(121,182,420,100));
+        if(Math.Abs(ridge.snow[96]-11)>.01||ridge.x!=x0+1)throw new Exception("static friction");
+        sample.Track(new Rect(280,182,420,100));
+        double balance=ridge.Total();foreach(var f in sample.fragments)balance+=f.volume;
+        if(sample.fragments.Count==0||ridge.Total()<=0||ridge.snow[270]>.001||Math.Abs(balance-mass)>.001)
+            throw new Exception("slip on moving input");
+        Console.WriteLine("PASS 2D moving, resized and removed windows, lower catch, loose ball and input friction");
+    }
     static void TestContact(){
+        TestMovingWindows();
         int self=System.Diagnostics.Process.GetCurrentProcess().Id;
         IntPtr desk=(IntPtr)819;
         if(!Pane.IncludeProcess(self,desk,desk)||Pane.IncludeProcess(self,(IntPtr)117,desk)||
@@ -3240,13 +3348,17 @@ partial class Drift {
         double old=ledge.Total();
         settings.bounds.Offset(-90,128);
         top.Windows(new List<Pane>{settings});
-        if(top.windows[desk]!=ledge||ledge.y!=160.5||Math.Abs(old-ledge.Total())>.001)throw new Exception("panel move");
+        double falling=0;foreach(var f in top.fragments)falling+=f.volume;
+        if(top.windows[desk]!=ledge||ledge.y!=160.5||ledge.Total()>.001||Math.Abs(old-falling)>.001)
+            throw new Exception("panel move");
+        top.Evolve(.8);
+        if(ledge.Total()<old*.6)throw new Exception("panel catch");
         for(int i=0;i<48;i++)top.Step(1.0/60,230+i*4,155);
         if(top.balls.Count!=1||top.balls[0].bed!=ledge||top.balls[0].r<8)throw new Exception("panel interaction");
         settings.bounds.Offset(0,-128);top.Windows(new List<Pane>{settings});
         top.Evolve(.28);
         if(top.balls[0].bed!=null||top.balls[0].y<34)throw new Exception("top jam");
-        Console.WriteLine("PASS panel HWND, progressive cover, move, rolling and low clearance release");
+        Console.WriteLine("PASS panel HWND, progressive cover, moving ledge catch, rolling and low clearance release");
         foreach(int sign in new[]{-1,1})foreach(int scenario in new[]{0,1,2,3,4,5}){
             var field=new Drift(1000,680){Automatic=false};
             if(scenario==4)field.shatter=2.2;
