@@ -1,18 +1,36 @@
-# Snowfall 3D
+# Snowfall
 
-一個可以在 Windows 桌面慢慢積雪、滾雪球、把球丟向窗沿，再看積雪融成水的桌面程式。
+讓兩台 Windows 電腦一起下雪。從左機的右邊丟出雪球，它會從右機的左邊飛進來。接住，再往左丟回去。
 
-[下載 Windows x64 版](https://github.com/eugeneshih11-byte/Snowfall/releases/latest) · [觀看試滾與拋擲示範](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.1.0/Snowfall-Rolling.mp4) · [觀看三維水槽示範](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.0.0/Snowfall-3D.mp4)
+[下載 Windows x64 版](https://github.com/eugeneshih11-byte/Snowfall/releases/latest) · [雙向傳球示範（本機回送）](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v14.0.0/Snowfall-Catch.mp4) · [試滾與拋擲](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.1.0/Snowfall-Rolling.mp4) · [三維水槽](https://github.com/eugeneshih11-byte/Snowfall/releases/download/v13.0.0/Snowfall-3D.mp4)
 
-![Snowfall 三維試驗場](docs/tank.png)
+![Snowfall 控制中心的跨電腦配對頁](docs/link.png)
+
+## 兩台電腦一起玩
+
+兩台都下載 v14，完整解壓縮並開啟 `Snowfall.exe`。從通知區雪花的右鍵選單進入「跨電腦丟雪球」。執行 `Add-Shortcuts.cmd` 也能把 **Snowfall 控制中心** 放到桌面。
+
+1. 左機選 **本機在左邊**，確認這是兩台都能互通的區網，按 **建立配對**。
+2. 右機選 **本機在右邊**，貼上或輸入左機的完整配對碼（含 IP 和斜線），按 **加入配對**。
+3. 看到 **已連線** 後按 **試丟一球**。兩邊可以比對最近一球的球徑、速度和自轉。
+4. 用左鍵撿起雪球，向另一台的方向甩動，碰到邊緣前放開。對方可在空中接球或落地後再撿，向相反方向丟回來。暫停雪景或失去連線後，邊界會恢復一般碰撞。
+
+支援 2D、3D 及兩台使用不同模式。球徑與平面速度採用 Windows 邏輯像素和每秒邏輯像素，垂直位置依工作區高度等比例換算。3D 之間也傳遞深度、前後速度和三軸自轉。不同的 DPI、重力、積雪與天氣可能讓球入場後的軌跡看起來不同。跨機功能適用於主螢幕桌面，試驗場有獨立的物理場景。
+
+### 連線與隱私
+
+- 使用能互通的 IPv4 區域網路或虛擬區網。若等不到對方，請先確認網卡，再把右機的本機 IPv4 填入左機的「右機 IP」並按「指定右機」。訪客 Wi-Fi 的裝置隔離或防火牆可能阻擋雙向 UDP 48762。
+- 只在按下配對按鈕後綁定所選網路介面。連線不依賴 Mouse Without Borders、轉送伺服器或 GitHub 帳號。程式不修改防火牆。關閉面板後繼續連線，按「中斷連線」或結束程式即可停止。
+- 配對碼使用隨機產生的金鑰，僅在本次程式中保留，不寫入設定檔。請只交給一起玩的對方。封包使用 HMAC-SHA256 驗證，包含雙方工作階段識別碼、序號及收件確認。資料未加密，請使用信任的網路。封包不含桌面影像、視窗文字、鍵盤或滑鼠輸入。
+- 傳送失敗時短暫重送並在收件端去重。網路突然中斷時，無法確認的球會計入「未確認」。重新啟動後需重新配對。
 
 ## 開始玩
 
-1. 在 Releases 下載 `Snowfall-v13.1-win-x64.zip` 並完整解壓縮。保留 `Snowfall.exe` 和 `SnowVolume.dll` 在同一層。更新前請先從通知區結束正在執行的舊版。
+1. 在 Releases 下載 `Snowfall-v14-win-x64.zip` 並完整解壓縮。保留 `Snowfall.exe` 和 `SnowVolume.dll` 在同一層。更新前請先從通知區結束正在執行的舊版。
 2. 執行 `Snowfall.exe`。初次使用預設為 2D。可從設定右上角或通知區雪花的右鍵選單切換 **3D 模擬**。程式會記住選擇。關閉面板後可雙擊通知區雪花，或再次執行程式開啟設定。
 3. 在可見窗沿、輸入框上緣或桌面底部的雪層左右滑動。按住左鍵沿著雪面推球能繼續吸雪，往上提就能拾起，移動中放開丟球。低速接觸能合併大小球，高速撞牆或落地會碎裂。按「放晴」後可把球拿到太陽旁邊。
 4. 開啟 3D 後，到「三維模擬」按「開啟 3D 試驗場」。按 **試滾雪球** 可立即在鋪好雪的場地練習推球與拋擲。按「回到水槽」可觀看水流、日照和排水，拖曳畫面能改視角。試驗場和桌面各自保有一個場景。
-5. 選用的 `Add-Shortcuts.cmd` 會在目前使用者的開始功能表建立或更新兩個捷徑。安裝後可用 **Ctrl + Alt + Shift + S** 開關雪景。需要直接結束時也可執行 `Stop-Snowfall.cmd`。
+5. 選用的 `Add-Shortcuts.cmd` 會建立桌面控制中心和開始功能表的兩個捷徑。安裝後可用 **Ctrl + Alt + Shift + S** 啟動或結束雪景。需要直接結束時也可執行 `Stop-Snowfall.cmd`。
 
 ![三維參數](docs/settings.png)
 
@@ -26,7 +44,6 @@
 - 這是互動用的三維近似模型。雪粒代表一小團雪，熔化使用簡化的熱量累積。顯示單位、壓實和破裂參數依桌面互動調校，沒有材料實驗校正。視窗會化成有前後深度的承接面，底部兩端設有出水口。
 - 三維模式在獨立 CPU 執行緒運算，沿取樣路徑逐步施力，並只在有雪或水的像素重建曲面。較小的間距、較大景深或更多求解次數會讓模擬時間走得較慢。改動間距或景深會重建場景。關閉「3D 模擬」會關閉試驗場、停止三維運算，回到 Aether.Physics2D 和一維淺水模型。兩模式之間不轉換現有雪堆，重新開啟 3D 會重新積雪。
 - 桌面使用主螢幕工作區。部分應用程式、被遮擋的窗沿或無法讀取的輸入框可能無法偵測。桌面會查詢視窗和游標位置，並以 Windows UI Automation 與局部像素判斷輸入框和工作列預覽位置。辨識在本機執行。設定存於 `%LOCALAPPDATA%\Snowfall\settings.ini`。
-- v13 為單機版，沒有跨電腦連線或網路監聽。跨機時可沿用球的質量、三軸速度、深度及自轉狀態。網路同步仍屬後續功能。
 
 ## 從原始碼建置
 
@@ -36,7 +53,7 @@
 .\Build.ps1 -Test -NativeTest
 ```
 
-產物位於 `dist`。加上 `-NativeTest` 會驗證三維水槽、深度交錯、撞牆、滾球、窗沿跌落、融合、融化和質量守恆。加上 `-Test` 會驗證桌面程式、原生介面、背景模擬執行緒與 WPF 繪製，並在 `validation` 建立測試結果。
+產物位於 `dist`。加上 `-NativeTest` 會驗證三維水槽、跨螢幕邊界、撞牆、滾球、窗沿跌落、融合、融化和質量守恆。加上 `-Test` 會驗證桌面程式、原生介面、背景模擬執行緒、WPF 繪製、四種模式組合與兩個獨立程式之間的 UDP 回送，並在 `validation` 建立測試結果。回送測試只使用本機，實體電腦之間的網路仍需透過「試丟一球」確認。
 
 `vendor` 內的 Aether.Physics2D 2.2.0 是未修改的 net40 發行檔。請保留 [Ms-PL 授權及原作者聲明](vendor/Aether-Notice.txt)。可攜版未做程式碼簽章。
 

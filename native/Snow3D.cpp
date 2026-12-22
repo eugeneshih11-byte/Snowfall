@@ -34,7 +34,10 @@ struct Frame {
     F dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
     F sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
     F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-    int loops,grab,merge,mode,reset,drains;
+    int loops,grab,merge,mode,reset,drains,gate;
+};
+struct Flight {
+    F y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
 };
 struct Ledge {F x0,x1,y,z0,z1,base,span;int key;};
 struct Grain {
@@ -44,12 +47,12 @@ struct Grain {
 };
 struct Globe {
     V x,v,omega,axis{1,0,0},up{0,1,0};
-    F r=1,warm=0,age=0,ground=0;int count=0,id=0,bed=0;
+    F r=1,warm=0,age=0,ground=0,volumeOffset=0;int count=0,id=0,bed=0;
 };
 struct Pair { int i,j; };
 struct Face { F x,y,r,vx,vy,z,vz;int key; };
 struct Stats {
-    int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps;
+    int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported;
     F time,zmin,zmax,press,energy;
 };
 class Sim {
@@ -61,6 +64,7 @@ public:
     Stats s{};
     vector<Grain> g;
     vector<Globe> b;
+    vector<Flight> departures;
     vector<Ledge> ledges;
     vector<Pair> nearList;
     vector<int> grid,next;
@@ -83,6 +87,25 @@ public:
     Globe& ball(V x,V v,int count,bool fresh=true){
         Globe q;q.x=x;q.v=v;q.id=++seq;q.count=count;q.r=radius(count);
         b.push_back(q);s.added+=fresh?count:0;return b.back();
+    }
+    F packedRadius(const Globe& q)const{
+        if(q.volumeOffset==0)return radius(q.count);
+        return cbrtf(max(1.f,cube(d*.535f)*q.count+q.volumeOffset));
+    }
+    bool arrive(const Flight& f){
+        if(!(f.r>=1&&f.r<=98&&f.r*2+4<W&&f.r*2<H&&f.y>=-6&&f.y<=1.02f&&
+             fabsf(f.vx)<=2300&&fabsf(f.vy)<=4200&&fabsf(f.spin)<=2000&&fabsf(f.angle)<=7&&
+             f.z>=0&&f.z<=1&&fabsf(f.vz)<=2000&&fabsf(f.wx)<=2000&&fabsf(f.wy)<=2000&&
+             f.inset>=0&&f.inset<W*.5f))return false;
+        F pad=min(f.r,D*.48f);
+        F x=f.inset>0?(f.vx>0?W-f.r-f.inset:f.r+f.inset):(f.vx>0?f.r+1:W-f.r-1);
+        auto& q=ball({x,min(f.y*H,H-f.r),clamp(D*f.z,pad,D-pad)},
+                     {f.vx,f.vy,f.vz},units(f.r));
+        // Preserve the exact incoming radius even at different grain spacings.
+        q.volumeOffset=cube(f.r)-cube(d*.535f)*q.count;
+        q.r=f.r;q.omega={f.wx,f.wy,f.spin};
+        q.axis={cosf(f.angle),sinf(f.angle),0};q.up={-q.axis.y,q.axis.x,0};
+        return true;
     }
     void lattice(V lower,V extent,bool wet){
         F gap=wet?wd:d;
@@ -268,7 +291,7 @@ public:
                radius(p.count+q.count)<=a.maxRadius*1.32f){
                 p.x=p.x*f+q.x*(1-f);p.v=p.v*f+q.v*(1-f);
                 p.omega=p.omega*f+q.omega*(1-f);
-                p.count+=q.count;p.r=radius(p.count);q.count=0;s.merged++;continue;
+                p.count+=q.count;p.volumeOffset+=q.volumeOffset;p.r=packedRadius(p);q.count=0;s.merged++;continue;
             }
             p.x-=n*(overlap*(1-f));q.x+=n*(overlap*f);
             if(approach>0){p.v-=n*(approach*1.13f*(1-f));q.v+=n*(approach*1.13f*f);}
@@ -290,7 +313,7 @@ public:
                     add(q.x+offset,q.v*.72f+cross(q.omega,offset)*.2f,true,false);
                 }
                 if(!q.count)continue;
-                q.r=r=radius(q.count);
+                q.r=r=packedRadius(q);
             }
             bool grip=held==q.id;
             q.ground=max(0.f,q.ground-dt);
@@ -306,6 +329,14 @@ public:
             if(q.x.x<r||q.x.x>W-r){
                 F sign=q.x.x<r?1.f:-1.f;
                 F speed=-q.v.x*sign;
+                if(!a.mode&&!grip&&a.gate==-sign&&speed>=24&&departures.size()<16&&
+                   q.x.y>=-6*H&&r>=1&&r<=98&&fabsf(q.omega.z)<=2000){
+                    F fraction=sat(((sign>0?r:W-r)-last.x)/(q.x.x-last.x));
+                    F y=last.y+(q.x.y-last.y)*fraction;
+                    departures.push_back({y/H,r,q.v.x,q.v.y,q.omega.z,atan2f(q.axis.y,q.axis.x),
+                                          0,sat(q.x.z/D),q.v.z,q.omega.x,q.omega.y,0});
+                    s.exported+=q.count;q.count=0;continue;
+                }
                 q.x.x=sign>0?r:W-r;
                 if(speed*1.07f>.92f*toughness(r)){breakBall(q,V(sign,0,0),speed);continue;}
                 if(speed>0)q.v.x=sign*speed*.07f;
@@ -358,7 +389,7 @@ public:
             q.v+=reaction*(1.f/q.count);
             if(picked){
                 F factor=F(q.count)/(q.count+picked);
-                q.count+=picked;q.r=radius(q.count);q.v.x*=factor;q.v.z*=factor;
+                q.count+=picked;q.r=packedRadius(q);q.v.x*=factor;q.v.z*=factor;
                 q.omega=q.omega*(factor*r/q.r);
                 q.x.y=min(q.x.y,floor-q.r);
             }
@@ -630,6 +661,16 @@ API void* snow_create(F w,F h,F dep,F space){
     }catch(...){return nullptr;}
 }
 API void snow_destroy(Sim* sim){delete sim;}
+API int snow_enter(Sim* sim,const Flight* shot){
+    try{return sim&&shot&&sim->arrive(*shot)?1:0;}catch(...){return 0;}
+}
+API int snow_take(Sim* sim,Flight* shots,int capacity){
+    if(!sim||!shots||capacity<int(sim->departures.size()))return -1;
+    int n=int(sim->departures.size());
+    if(n)memcpy(shots,sim->departures.data(),n*sizeof(Flight));
+    sim->departures.clear();return n;
+}
+API int snow_flight_size(){return sizeof(Flight);}
 API int snow_run(Sim* sim,Frame* frame,Ledge* ledges,int count,Face* faces,int cap,Stats* stats){
     try{
         if(!sim||!frame||!stats||count<0||(count&&!ledges)||!faces)return -1;

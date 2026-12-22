@@ -11,10 +11,43 @@ static Frame init(){
 }
 static void audit(Sim& sim){
     Stats& s=sim.s;
-    expect(s.added==s.live+s.west+s.east,"mass loss");
+    expect(s.added==s.live+s.west+s.east+s.exported,"mass loss");
     expect(isfinite(s.energy),"non-finite energy");
     for(auto& q:sim.b)expect(isfinite(q.x.x+q.x.y+q.x.z+q.omega.x+q.v.y),"unstable rotation");
     for(auto& p:sim.g)expect(p.x.z>=0&&p.x.z<=sim.D&&p.x.x>=0&&p.x.x<=sim.W&&p.x.y<=sim.H,"particle escaped");
+}
+static void crossScreens(){
+    for(int side:{-1,1}){
+        Sim sender(810,410,54,5),receiver(520,254,72,6);
+        Frame f=init();f.dt=.01f;f.gate=side;
+        auto& q=sender.ball({side>0?790.f:20.f,135,24},{side*804.f,-162,17},sender.units(16));
+        q.omega={2,3,8};
+        int initial=q.count;F radius=q.r;
+        sender.run(f,nullptr,0);audit(sender);
+        expect(sender.b.empty()&&sender.departures.size()==1&&sender.s.exported==initial&&!sender.s.broken,"export before wall");
+        auto shot=sender.departures.front();
+        expect(receiver.arrive(shot),"import");
+        auto& received=receiver.b.front();
+        expect(received.r==radius&&received.v.x==side*804.f&&received.v.y==shot.vy&&received.v.z==17&&
+               received.omega.z==8&&received.x.y==shot.y*receiver.H&&
+               ((side>0&&received.x.x<25)||(side<0&&received.x.x>495)),"preserved flight");
+        f.gate=-side;receiver.run(f,nullptr,0);audit(receiver);
+        expect(receiver.b.size()==1&&receiver.b[0].r==radius&&receiver.departures.empty(),"inbound cannot echo");
+        receiver.b[0].v.x=-side*955.f;
+        for(int i=0;i<3;i++){receiver.run(f,nullptr,0);audit(receiver);}
+        expect(receiver.departures.size()==1&&receiver.departures[0].vx==-side*955.f,"return flight");
+        f.gate=side;
+        Sim other(810,410,54,5);
+        other.ball({side>0?20.f:790.f,135,24},{-side*900.f,-32,0},initial);
+        other.run(f,nullptr,0);audit(other);
+        expect(other.departures.empty()&&other.s.broken,"opposite side remains solid");
+        Sim held(810,410,54,5);
+        f.grab=held.ball({side>0?790.f:20.f,135,24},{side*450.f,0,0},initial).id;
+        f.dragX=side>0?810.f:0;f.dragY=135;
+        held.run(f,nullptr,0);audit(held);
+        expect(held.departures.empty(),"held ball cannot travel");
+    }
+    puts("PASS 3D cross-screen export, return, radius across spacing changes, velocity, spin, wall and grip");
 }
 static void desktopStrokes(){
     // Both directions on a window and on the desktop. A stationary ball can
@@ -137,6 +170,7 @@ static void mechanics(){
     puts("PASS 3D solar melt and release into water");
 }
 int main(){
+    crossScreens();
     desktopStrokes();
     mechanics();
     Frame f=init();

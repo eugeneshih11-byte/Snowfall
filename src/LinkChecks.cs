@@ -1,0 +1,199 @@
+using System;
+using System.Diagnostics;
+using System.Net;
+using System.Threading;
+using System.Windows;
+
+partial class Drift {
+    static void RequireLink(bool value,string detail){
+        if(!value)throw new Exception("SnowLink "+detail);
+    }
+    static void PairLocal(SnowLink left,SnowLink right){
+        string key=SnowLink.NewKey();
+        RequireLink(SnowLink.Normalize(SnowLink.FormatKey(key))==key,"code format");
+        left.Start(IPAddress.Loopback,null,1,key,0,0,true);
+        right.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,left.BoundPort,true);
+        var watch=Stopwatch.StartNew();
+        while((left.Route<=0||right.Route>=0)&&watch.ElapsedMilliseconds<3000){
+            right.Pump(true);left.Pump(true);Thread.Sleep(2);
+        }
+        RequireLink(left.Route>0&&right.Route<0,"handshake");
+    }
+    static Flight ReceiveShot(SnowLink sender,SnowLink receiver){
+        Flight f;var watch=Stopwatch.StartNew();
+        while(watch.ElapsedMilliseconds<3000){
+            sender.Pump(true);receiver.Pump(true);
+            if(receiver.Take(out f)){sender.Pump(true);return f;}
+            Thread.Sleep(2);
+        }
+        throw new Exception("no incoming snowball");
+    }
+    static Drift LocalScreen(SnowLink peer,bool volume,double width,double height){
+        var config=new Tuning();config.Set("volume",volume?1:0);config.Set("auto",0);config.Set("settle",0);
+        return new Drift(width,height,config,peer);
+    }
+    static void LaunchAcross(Drift field,SnowLink a,SnowLink b){
+        int start=b.Received;
+        field.TestThrow();
+        for(int i=0;i<35&&b.Received==start;i++){
+            if(field.InVolume)TestVolumeFrame(field,-90,-90);
+            else field.Step(.02,-90,-90);
+            a.Pump(true);b.Pump(true);a.Pump(true);
+        }
+        RequireLink(b.Received==start+1,"gate missed by test shot");
+        if(field.InVolume)RequireLink(field.fluid.Last.exported>0&&field.fluid.Last.broken==0,"3D wall fractured");
+        else RequireLink(field.balls.Count==0&&field.breaks==0,"2D wall fractured");
+    }
+    static void CheckScenes(bool left3,bool right3){
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            PairLocal(a,b);
+            var first=LocalScreen(a,left3,800,442);
+            var second=LocalScreen(b,right3,556,318);
+            try{
+                LaunchAcross(first,a,b);
+                Flight flight;
+                RequireLink(b.Take(out flight)&&Math.Abs(flight.r-15)<.01&&flight.vx>660&&flight.vx<700&&
+                    flight.spin>7&&flight.y>.65&&flight.y<.9,"outgoing kinematics");
+                second.Enter(flight);
+                if(right3){
+                    TestVolumeFrame(second,-80,-80);
+                    var orbs=second.fluid.Balls;
+                    RequireLink(orbs.Length==1&&orbs[0].x>20&&orbs[0].x<55&&Math.Abs(orbs[0].r-15)<.01&&
+                                Math.Abs(orbs[0].vx-flight.vx)<1,"3D entry");
+                }else{
+                    var q=second.balls[0];
+                    RequireLink(q.x==16&&q.r==flight.r&&q.spin==flight.spin&&q.u==flight.vy&&q.v==flight.vx&&
+                                Math.Abs(q.y-flight.y*318)<.01,"2D entry");
+                    RequireLink(second.Hit(new Point(q.x,q.y))==q,"catch incoming shot");
+                }
+                RequireLink(a.Sent==1&&b.Sent==0,"no echo");
+                // Return the very same ball using real grab, drag and release.
+                Orb incoming;
+                if(right3){
+                    var face=second.fluid.Balls[0];incoming=second.Hit(new Point(face.x,face.y));
+                }else incoming=second.balls[0];
+                RequireLink(incoming!=null,"no ball to return");
+                second.Grab(incoming,new Point(incoming.x,incoming.y));
+                for(int i=0;i<18;i++){
+                    double x=i<12?55+i*10:165-(i-11)*17;
+                    var p=new Point(x,175);
+                    second.Drag(p,.04);
+                    if(right3)TestVolumeFrame(second,p.X,p.Y);else second.Step(.04,p.X,p.Y);
+                }
+                second.Release();
+                for(int i=0;i<25&&a.Received==0;i++){
+                    if(right3)TestVolumeFrame(second,-80,-80);else second.Step(.02,-80,-80);
+                    b.Pump(true);a.Pump(true);b.Pump(true);
+                }
+                Flight back;
+                RequireLink(a.Take(out back)&&back.vx<-80&&Math.Abs(back.r-15)<.02,"same ball return");
+                first.Enter(back);
+                if(left3){
+                    TestVolumeFrame(first,-90,-90);
+                    RequireLink(first.fluid.Balls.Length==1&&first.fluid.Balls[0].x>690&&first.fluid.Balls[0].vx<0,"return right edge 3D");
+                }else RequireLink(first.balls.Count==1&&first.balls[0].x>760&&first.balls[0].v==back.vx,"return right edge 2D");
+                Console.WriteLine("PASS link {0} -> {1} -> {0}, radius {2:F2}, vx {3:F1} -> {4:F1}, spin {5:F2}",
+                    left3?"3D":"2D",right3?"3D":"2D",back.r,flight.vx,back.vx,flight.spin);
+            }finally{first.CloseVolume();second.CloseVolume();}
+        }
+    }
+    static void VerifyLinks(){
+        RequireLink(!SnowLink.LocalNetwork(IPAddress.Any)&&!SnowLink.LocalNetwork(IPAddress.Loopback)&&
+                    !SnowLink.LocalNetwork(IPAddress.Parse("203.0.113.4")),"address policy");
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
+            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
+            for(int i=0;i<12;i++){b.Pump(true);a.Pump(true);Thread.Sleep(3);}
+            RequireLink(!a.Paired&&!b.Paired&&a.Route==0&&a.Peer=="","wrong key");
+            PairLocal(a,b);
+            var shot=new Flight{y=.41f,r=17.25f,vx=782.5f,vy=-98.25f,spin=17.2f,z=.32f,vz=-46,wx=3,wy=2};
+            RequireLink(!a.Depart(shot,-a.Route)&&!b.Depart(shot,b.Route),"wrong direction");
+            var invalid=shot;invalid.r=Single.NaN;
+            RequireLink(!a.Depart(invalid,a.Route),"invalid radius");
+            RequireLink(a.Depart(shot,a.Route),"valid transfer");
+            a.Pump(true);Thread.Sleep(130);a.Pump(true);
+            var got=ReceiveShot(a,b);
+            RequireLink(got.vx==shot.vx&&got.vy==shot.vy&&got.r==shot.r&&got.spin==shot.spin&&got.z==shot.z&&
+                got.vz==shot.vz&&got.wx==3&&got.wy==2&&a.Sent==1&&b.Received==1&&!b.Take(out got),"dedup and fields");
+            RequireLink(a.LastFlight.vx==b.LastFlight.vx&&a.LastFlight.r==b.LastFlight.r&&!a.LastInbound&&b.LastInbound,"status");
+            var panel=new WeatherDesk(new Tuning(),delegate{},delegate(string name){},a);
+            try{panel.VerifyPairedPanel();}finally{panel.Close();}
+            int route=a.Route;
+            for(int i=0;i<8;i++){b.Pump(false);a.Pump(true);Thread.Sleep(2);}
+            RequireLink(a.Route==0&&!a.Depart(shot,route),"paused");
+            for(int i=0;i<8;i++){b.Pump(true);a.Pump(true);Thread.Sleep(2);}
+            RequireLink(a.Route>0&&a.Route!=route&&!a.Depart(shot,route),"stale worker event");
+            b.Dispose();Thread.Sleep(10);a.Pump(true);
+            RequireLink(a.Route==0,"disconnect");
+            var field=LocalScreen(a,false,710,414);
+            field.balls.Add(new Orb{r=16,x=690,y=210,v=860});
+            field.Step(.04,-100,-100);
+            RequireLink(field.breaks==1&&field.balls.Count==0,"wall after disconnect");
+        }
+        Console.WriteLine("PASS link authentication, direction, validation, retries, pause, resume and disconnect");
+        CheckScenes(false,false);CheckScenes(true,true);CheckScenes(true,false);CheckScenes(false,true);
+        VerifyPeerProcess();
+    }
+    // The test peer is restricted to the same machine. Its ephemeral key
+    // comes from a redirected pipe, never an argument or a settings file.
+    internal static void CheckPeer(string[] args){
+        Environment.ExitCode=2;
+        int port;
+        if(args.Length!=2||!int.TryParse(args[1],out port)||port<1024||port>65535||!Console.IsInputRedirected)return;
+        try{
+            string key=Console.ReadLine();
+            if(key==null||key.Length!=20)return;
+            using(var peer=new SnowLink()){
+                peer.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,port,true);
+                var desk=LocalScreen(peer,false,720,365);
+                var watch=Stopwatch.StartNew();
+                while(watch.ElapsedMilliseconds<6500){
+                    peer.Pump(true);
+                    Flight shot;
+                    if(peer.Take(out shot)){
+                        RequireLink(shot.vx>650&&shot.r==15,"child forward");
+                        desk.Enter(shot);
+                        var q=desk.balls[0];
+                        RequireLink(q.x==16&&q.v==shot.vx&&q.u==shot.vy,"child entry");
+                        q.body.LinearVelocity=Vec(-540,-147);
+                    }
+                    desk.Step(.01,-100,-100);
+                    if(peer.Sent==1&&peer.Received==1){Environment.ExitCode=0;return;}
+                    Thread.Sleep(3);
+                }
+            }
+        }catch(Exception e){Console.WriteLine(e.Message);}
+    }
+    static void VerifyPeerProcess(){
+        using(var peer=new SnowLink()){
+            string key=SnowLink.NewKey();
+            peer.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            var start=new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,
+                "link-peer-test "+peer.BoundPort){UseShellExecute=false,CreateNoWindow=true,
+                WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardInput=true,RedirectStandardOutput=true};
+            using(var child=Process.Start(start)){
+                child.StandardInput.WriteLine(key);child.StandardInput.Close();
+                var screen=LocalScreen(peer,false,920,502);
+                bool sent=false,returned=false;
+                var watch=Stopwatch.StartNew();
+                while(watch.ElapsedMilliseconds<9000){
+                    peer.Pump(true);
+                    if(!sent&&peer.Route>0){screen.TestThrow();sent=true;}
+                    Flight ball;
+                    if(peer.Take(out ball)){
+                        screen.Enter(ball);
+                        RequireLink(ball.vx<-520&&ball.vy<0&&ball.r==15&&screen.balls.Count==1&&
+                            screen.balls[0].x>900,"separate process return");
+                        returned=true;
+                    }
+                    if(child.HasExited)break;
+                    screen.Step(.01,-90,-90);Thread.Sleep(3);
+                }
+                RequireLink(child.WaitForExit(1500),"child timeout");
+                RequireLink(child.ExitCode==0&&sent&&returned&&peer.Sent==1&&peer.Received==1,
+                    "independent process "+child.ExitCode+" "+child.StandardOutput.ReadToEnd());
+                Console.WriteLine("PASS two independent Snowfall processes over UDP loopback, both directions, one receipt per ball");
+            }
+        }
+    }
+}

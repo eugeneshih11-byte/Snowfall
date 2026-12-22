@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("13.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("13.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("14.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("14.0.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -606,8 +606,17 @@ partial class Drift : FrameworkElement {
         if(s==null){
             // The untagged edges are the two screen walls. Record the
             // incoming normal speed before Aether resolves the impulse.
-            if(!(q is Fragment)&&approach>Math.Abs(q.wallIn))
+            if(!(q is Fragment)&&approach>Math.Abs(q.wallIn)){
                 q.wallIn=Math.Sign(q.body.LinearVelocity.X)*approach;
+                int route=link==null?0:link.Route;
+                if(q!=held&&route!=0&&Math.Sign(route)*q.wallIn>=24){
+                    var v=q.body.LinearVelocity;
+                    q.route=route;
+                    q.shot=new Flight{r=(float)q.r,y=(float)(q.body.Position.Y*Scale/h),
+                        vx=v.X*(float)Scale,vy=v.Y*(float)Scale,spin=q.body.AngularVelocity,
+                        angle=(float)Math.IEEERemainder(q.body.Rotation,2*Math.PI),loose=(float)q.loose,z=.5f};
+                }
+            }
             c.Restitution=.07f;c.Friction=.24f;return;
         }
         double ny=a==null?normal.Y:-normal.Y;
@@ -651,6 +660,9 @@ partial class Drift : FrameworkElement {
 
     public class Orb {
         public int spatial;
+        public bool visitor;
+        public int route;
+        public Flight shot;
         public B.Body body; public B.Fixture fixture;public double fitted,shock;public Shelf support;
         public double x,y,r,v,u,age,angle,free,press,spin,loose;
         public double tangentX=1,tangentY,wallIn,load;
@@ -915,7 +927,7 @@ partial class Drift : FrameworkElement {
         if(InVolume)return Hit3(p);
         for(int i=balls.Count-1;i>=0;i--){
             var q=balls[i];
-            if(q.bed!=null&&Shown(q)&&new Vector(p.X-q.x,p.Y-q.y).Length<=q.r+1)return q;
+            if((q.bed!=null||q.visitor)&&Shown(q)&&new Vector(p.X-q.x,p.Y-q.y).Length<=q.r+1)return q;
         }
         return null;
     }
@@ -1011,7 +1023,7 @@ partial class Drift : FrameworkElement {
             bool active=Shown(q);
             if(b.Enabled!=active)b.Enabled=active;
             if(!active)continue;
-            q.support=null;q.shock=0;q.wallIn=0;
+            q.support=null;q.shock=0;q.wallIn=0;q.route=0;
             WaterForce(q);
             ApplyRolling(q);
         }
@@ -1033,6 +1045,13 @@ partial class Drift : FrameworkElement {
             var q=balls[i];if(!q.body.Enabled)continue;
             double before=q.x;
             ReadBody(q);
+            // Capture the pre-impact velocity in PreSolve. Only detach a body
+            // after Aether has unlocked and the active link accepted the shot.
+            if(q.route!=0&&link!=null&&link.Depart(q.shot,q.route)){
+                if(q==driven)driven=null;
+                if(q==swept)swept=null;
+                balls.RemoveAt(i);Detach(q);continue;
+            }
             if(q.wallIn!=0&&WallFracture(q)){
                 Burst(q,Math.Abs(q.wallIn),Math.Sign(q.wallIn));continue;
             }
@@ -1470,7 +1489,9 @@ partial class Drift : FrameworkElement {
     static Brush Paint(byte a,byte r,byte g,byte b){var p=new SolidColorBrush(Color.FromArgb(a,r,g,b));p.Freeze();return p;}
     double w,h,last=-1000,ly=-1000,phase;
     public int Count=84;
-    public Drift(double width,double height,Tuning values=null){
+    readonly SnowLink link;
+    public Drift(double width,double height,Tuning values=null,SnowLink connection=null){
+        link=connection;
         options=values??new Tuning();
         enableDesktop=values!=null;
         w=width; h=height;floor=new Shelf(w,h){ground=true};SetupWorld();SetUpWater();Configure();
@@ -1483,11 +1504,29 @@ partial class Drift : FrameworkElement {
         }
     }
     public void Step(double dt,double mx,double my){
+        if(link!=null){
+            Flight shot;
+            for(int i=0;i<4&&link.Take(out shot);i++)Enter(shot);
+        }
         phase+=dt;Weather(InVolume?WeatherInterval():dt,mx,my);Sweep(dt);
         for(int i=0;i<Count;i++)Fall(flakes[i],dt);
         if(InVolume)VolumeStep(dt,mx,my);
         else{Physics(dt,mx,my);Flow(dt);}
         InvalidateVisual();
+    }
+    internal void Enter(Flight shot){
+        if(InVolume){fluid.Enter(shot);return;}
+        double x=shot.inset>0?(shot.vx>0?w-shot.r-shot.inset:shot.r+shot.inset)
+                             :(shot.vx>0?shot.r+1:w-shot.r-1);
+        var q=new Orb{x=x,y=Math.Min(h-shot.r,shot.y*h),v=shot.vx,u=shot.vy,
+                      r=shot.r,loose=shot.loose,angle=shot.angle,spin=shot.spin,visitor=true};
+        balls.Add(q);Fit(q);
+    }
+    internal void TestThrow(){
+        int route=link==null?0:link.Route;
+        if(route==0)return;
+        Enter(new Flight{y=(float)Math.Max(.32,(h-108)/h),r=15,vx=690*Math.Sign(route),
+                         vy=-230,spin=9*Math.Sign(route),z=.5f,inset=(float)Math.Min(170,w*.2)});
     }
     Shelf Catch(Shelf s,Flake f,double old,Shelf best){
         if(s.y<=12||s.y<old||s.y>f.y+options["height"]+2||!s.Open(f.x))return best;
@@ -1954,10 +1993,11 @@ partial class Drift : FrameworkElement {
         TestWaterPhysics();
         TestWater();
         Volume3.Verify();
-        VerifyDesktop();VolumeLab.Verify();
+        VerifyDesktop();VolumeLab.Verify();VerifyLinks();
         var deskPreview=new WeatherDesk(new Tuning(),delegate{},delegate(string name){});
         deskPreview.VerifySwitch();
-        for(int page=0;page<5;page++)deskPreview.Snapshot(page,"panel"+page+".png");
+        for(int page=0;page<6;page++)deskPreview.Snapshot(page,"panel"+page+".png");
+        deskPreview.VerifyLinkLayout();
         deskPreview.Close();
         Console.WriteLine("PASS complete");
     }
@@ -1965,6 +2005,8 @@ partial class Drift : FrameworkElement {
 }
 
 class Snow : Window {
+    readonly SnowLink network=new SnowLink();
+    double linkRefresh;
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -2073,9 +2115,10 @@ class Snow : Window {
     void MenuChange(string key,int value){
         settings.Set(key,value);Changed();if(panel!=null)panel.RefreshPage();
     }
-    void OpenDesk(int[] restore=null){
+    void OpenDesk(int[] restore=null,bool pairing=false){
         if(panel==null){
-            panel=new WeatherDesk(settings,Changed,Command);
+            panel=new WeatherDesk(settings,Changed,Command,network);
+            if(pairing)panel.SelectPage(5);
             if(restore!=null){
                 panel.ShowActivated=false;
                 panel.SelectPage(restore[0]);
@@ -2089,11 +2132,13 @@ class Snow : Window {
             panel.Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
             panel.State(drift.WeatherName,paused);panel.Show();
         }else{
+            if(pairing)panel.SelectPage(5);
             if(panel.WindowState==WindowState.Minimized)panel.WindowState=WindowState.Normal;
             panel.Activate();
         }
     }
     void Command(string command){
+        if(command=="trial"){if(!paused)drift.TestThrow();return;}
         if(command=="lab"){
             if(!settings.Is("volume")||!drift.InVolume)return;
             if(lab==null){
@@ -2132,9 +2177,9 @@ class Snow : Window {
         double extra=Math.Max(0,SystemParameters.PrimaryScreenHeight-area.Bottom);
         Height=area.Height+extra;
         clipped=Rect.Empty;
-        Content=drift=new Drift(Width,area.Height,settings){OutletHeight=extra};
+        Content=drift=new Drift(Width,area.Height,settings,network){OutletHeight=extra};
     }
-    public Snow(EventWaitHandle stop,EventWaitHandle open,bool showPanel,int[] restore=null){
+    public Snow(EventWaitHandle stop,EventWaitHandle open,bool showPanel,int[] restore,EventWaitHandle connect,bool showLink){
         Title="Snowfall";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         AllowsTransparency=true;Background=Brushes.Transparent;ShowActivated=false;Focusable=false;ShowInTaskbar=false;Topmost=true;
         ResizeArea();
@@ -2154,6 +2199,7 @@ class Snow : Window {
         }
         SetupGrip();var menu=new F.ContextMenuStrip();
         menu.Items.Add("開啟雪景設定",null,delegate{OpenDesk();});
+        menu.Items.Add("跨電腦丟雪球",null,delegate{OpenDesk(null,true);});
         volumeMenu=new F.ToolStripMenuItem("3D 模擬"){CheckOnClick=true};
         volumeMenu.Click+=delegate{MenuChange("volume",volumeMenu.Checked?1:0);};
         menu.Items.Add(volumeMenu);
@@ -2179,7 +2225,7 @@ class Snow : Window {
         menu.Items.Add("重新鋪雪",null,delegate{ResizeArea();});
         menu.Items.Add("結束飄雪",null,delegate{Close();});
         tray.ContextMenuStrip=menu;tray.Text="Snowfall · Ctrl + Alt + Shift + S 開關飄雪";tray.Visible=true;
-        Closed+=delegate{taskPreview.closed=true;closing=true;timer.Stop();drift.CloseVolume();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
+        Closed+=delegate{taskPreview.closed=true;closing=true;timer.Stop();drift.CloseVolume();network.Dispose();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
         if(restore!=null){
             ContentRendered+=delegate{
                 if(restore==null)return;
@@ -2187,11 +2233,16 @@ class Snow : Window {
                 if(initial[0]>=0)OpenDesk(initial);
                 if(initial[1]==1&&!paused)Command("pause");
             };
-        }else if(showPanel)Loaded+=delegate{OpenDesk();};
+        }else if(showPanel)Loaded+=delegate{OpenDesk(null,showLink);};
         timer.Interval=TimeSpan.FromMilliseconds(16);
         timer.Tick+=delegate{
             if(stop.WaitOne(0)){Close();return;}
             if(open.WaitOne(0))OpenDesk();
+            if(connect.WaitOne(0))OpenDesk(null,true);
+            network.Pump(!paused);
+            if(panel!=null&&watch.Elapsed.TotalSeconds>=linkRefresh){
+                panel.RefreshLink(paused);linkRefresh=watch.Elapsed.TotalSeconds+.18;
+            }
             if(watch.Elapsed.TotalSeconds>=saveAt)SaveNow();
             if(panel!=null&&panel.ShowVolumeStats)panel.VolumeStatus(drift.VolumeLabel);
             if(paused)return;
@@ -2201,6 +2252,7 @@ class Snow : Window {
             if(drift.held==null&&clipped.Contains(m))m=new Point(-1000,-1000);
             double now=watch.Elapsed.TotalSeconds;
             drift.Step(Math.Max(.001,Math.Min(.08,now-previous)),m.X,m.Y);previous=now;Aim(m);
+            network.Flush();
             if(panel!=null)panel.State(drift.WeatherName,false);
             var interval=TimeSpan.FromMilliseconds(drift.Active?15:31);
             if(timer.Interval!=interval)timer.Interval=interval;
@@ -2222,26 +2274,29 @@ class Snow : Window {
             var result=Composer.Browser(new IntPtr(int.Parse(args[1])));
             Console.WriteLine(result==null?"not visible":result.Bounds.ToString());return;
         }
+        if(args.Length>0 && args[0]=="link-peer-test"){Drift.CheckPeer(args);return;}
         if(args.Length>0 && args[0]=="test"){try{Drift.Test();}catch(Exception ex){Console.WriteLine(ex);Environment.ExitCode=1;}return;}
+        using(var connect=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Pair.14"))
         using(var open=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Settings.3D"))
         using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Stop.3D")){
             if(args.Length>0 && args[0]=="stop"){stop.Set();return;}
             bool toggle=args.Length>0&&args[0]=="toggle";
-            bool showPanel=!toggle&&(args.Length==0||args[0]=="settings");
+            bool showLink=args.Length>0&&args[0]=="control";
+            bool showPanel=!toggle&&(args.Length==0||args[0]=="settings"||showLink);
             bool first;
             using(var mutex=new Mutex(true,@"Local\Snowfall.Instance.3D",out first)){
-                if(!first){if(toggle)stop.Set();else if(showPanel)open.Set();return;}
-                stop.Reset();open.Reset();
+                if(!first){if(toggle)stop.Set();else if(showLink)connect.Set();else if(showPanel)open.Set();return;}
+                stop.Reset();open.Reset();connect.Reset();
                 // A maintenance restart preserves a paused desktop and any
                 // open settings page without changing future launch defaults.
                 int[] restore=null;
                 if(args.Length==7&&args[0]=="restore"){
                     int[] values=new int[6];bool ok=true;
                     for(int j=0;j<6;j++)ok&=int.TryParse(args[j+1],out values[j]);
-                    if(ok&&values[0]>=-1&&values[0]<=4&&(values[1]==0||values[1]==1)
+                    if(ok&&values[0]>=-1&&values[0]<=5&&(values[1]==0||values[1]==1)
                        &&values[4]>0&&values[4]<32768&&values[5]>0&&values[5]<32768)restore=values;
                 }
-                new Application().Run(new Snow(stop,open,showPanel,restore));
+                new Application().Run(new Snow(stop,open,showPanel,restore,connect,showLink));
             }
         }
     }
@@ -2773,7 +2828,7 @@ partial class Drift {
     }
 }
 // Fixed templates only. The preferences file contains bounded integers, never XAML.
-sealed class WeatherDesk : Window {
+sealed partial class WeatherDesk : Window {
     const string ResourcesMarkup=@"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
 <Style TargetType='Button'>
  <Setter Property='Foreground' Value='#DBE9F7'/><Setter Property='Background' Value='#20334B'/>
@@ -2856,14 +2911,15 @@ sealed class WeatherDesk : Window {
     internal readonly Tuning model;
     readonly Action changed;
     readonly Action<string> action;
-    static readonly string[] titles={"飄雪與積雪","暴風雪","太陽與融水","雪球物理","三維模擬"};
+    static readonly string[] titles={"飄雪與積雪","暴風雪","太陽與融水","雪球物理","三維模擬","跨電腦丟雪球"};
     static readonly string[] icons={
         "M10 1 V19 M2 5 L18 15 M2 15 L18 5 M7 3 L10 6 13 3 M7 17 L10 14 13 17 M2 9 L6 8 5 4 M15 16 L14 12 18 11 M2 11 L6 12 5 16 M15 4 L14 8 18 9",
         "M2 7 H10 A3 3 0 1 0 7 4 M1 11 H16 A2.5 2.5 0 1 0 14 7 M4 15 H11 A2 2 0 1 1 9 17",
         "M10 2 C8 6 3.5 9 3.5 13 A6.5 6.5 0 0 0 16.5 13 C16.5 9 12 6 10 2 Z M7 13 Q7 15 9 16",
         "M12 18 A6.2 6.2 0 1 0 12 5.6 A6.2 6.2 0 1 0 12 18 M9 11 Q9.5 9 11.5 9 M1 3 H8 M1 7 H4 M1 11 H2",
-        "M10 1 L18 5.4 18 14.6 10 19 2 14.6 2 5.4 Z M2 5.4 L10 10 18 5.4 M10 10 V19"};
-    readonly C.Button[] nav=new C.Button[5];
+        "M10 1 L18 5.4 18 14.6 10 19 2 14.6 2 5.4 Z M2 5.4 L10 10 18 5.4 M10 10 V19",
+        "M1 6 H8 V14 H1 Z M12 6 H19 V14 H12 Z M3 17 H6 M14 17 H17 M4 3 H16 L14 1 M16 3 L14 5"};
+    readonly C.Button[] nav=new C.Button[titles.Length];
     readonly C.CheckBox modeSwitch=new C.CheckBox{VerticalAlignment=VerticalAlignment.Center};
     C.CheckBox pageSwitch;
     public bool ShowVolumeStats{get{return page==4&&WindowState!=WindowState.Minimized;}}
@@ -2901,9 +2957,10 @@ sealed class WeatherDesk : Window {
     static void NameControl(FrameworkElement control,string name,string note){
         AutomationProperties.SetName(control,name);AutomationProperties.SetHelpText(control,note);control.ToolTip=note;
     }
-    public WeatherDesk(Tuning settings,Action onChange,Action<string> onAction){
+    public WeatherDesk(Tuning settings,Action onChange,Action<string> onAction,SnowLink network=null){
         model=settings;changed=onChange;action=onAction;
-        Title="Snowfall · 桌面雪景";Background=Ink("#101C2C");WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        link=network;
+        Title="Snowfall 控制中心";Background=Ink("#101C2C");WindowStartupLocation=WindowStartupLocation.CenterScreen;
         FontFamily=new FontFamily("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");FontSize=14;UseLayoutRounding=true;
         var bounds=SystemParameters.WorkArea;Width=Math.Min(916,bounds.Width-22);Height=Math.Min(622,bounds.Height-20);
         MinWidth=Math.Min(760,Width);MinHeight=Math.Min(522,Height);
@@ -2917,8 +2974,8 @@ sealed class WeatherDesk : Window {
         var brand=Row();brand.Margin=new Thickness(19,0,0,0);
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
-        brand.Children.Add(word);brand.Children.Add(Text("桌面雪景",13,"#93ACC4",false));
-        var build=Text("v13.1",11,"#82C9D1",true);
+        brand.Children.Add(word);brand.Children.Add(Text("控制中心",13,"#93ACC4",false));
+        var build=Text("v14",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
@@ -2953,16 +3010,16 @@ sealed class WeatherDesk : Window {
         DockIn(side,bottom,C.Dock.Bottom);
         for(int i=0;i<nav.Length;i++){
             int p=i;
-            var btn=nav[i]=Button(titles[i]);btn.Height=44;btn.FontSize=14;
+            var btn=nav[i]=Button(titles[i]);btn.Height=Height<590?33:42;btn.FontSize=14;
             btn.Margin=new Thickness(14,2,14,2);btn.HorizontalContentAlignment=HorizontalAlignment.Left;
             btn.Click+=delegate{SelectPage(p);};DockIn(side,btn,C.Dock.Top);
         }
         DockIn(root,new C.Border{Width=1,Background=Ink("#203145")},C.Dock.Left);
         var area=new C.DockPanel{Margin=new Thickness(29,0,29,0)};root.Children.Add(area);
         var cap=new C.DockPanel{Height=73,LastChildFill=true};
-        var reset=Button("還原此頁");reset.Background=Ink("#1D3046");reset.Foreground=Ink("#BFD5E7");
+        reset=Button("還原此頁");reset.Background=Ink("#1D3046");reset.Foreground=Ink("#BFD5E7");
         reset.Click+=delegate{model.Reset(page);changed();SelectPage(page);};
-        DockIn(cap,reset,C.Dock.Right);cap.Children.Add(heading);DockIn(area,cap,C.Dock.Top);
+        DockIn(cap,reset,C.Dock.Right);DockIn(cap,linkStatus,C.Dock.Right);cap.Children.Add(heading);DockIn(area,cap,C.Dock.Top);
         laboratory=Button("開啟 3D 試驗場");laboratory.Background=Ink("#12465A");laboratory.Foreground=Ink("#A3F5EE");
         laboratory.Margin=new Thickness(6,0,10,0);
         laboratory.Click+=delegate{action("lab");};
@@ -3025,6 +3082,10 @@ sealed class WeatherDesk : Window {
     }
     internal void SelectPage(int n){
         page=n;heading.Text=titles[page];
+        if(n==5)SaveStatus("配對僅本次有效");
+        else if(save.Text=="配對僅本次有效")SaveStatus("設定會自動儲存");
+        reset.Visibility=page==5?Visibility.Collapsed:Visibility.Visible;
+        linkStatus.Visibility=page==5?Visibility.Visible:Visibility.Collapsed;
         laboratory.Visibility=particleCount.Visibility=page==4?Visibility.Visible:Visibility.Collapsed;
         for(int k=0;k<nav.Length;k++){
             bool selected=k==page;
@@ -3034,6 +3095,7 @@ sealed class WeatherDesk : Window {
             t.Margin=new Thickness(13,0,0,0);view.Children.Add(t);nav[k].Content=view;
         }
         rows.Children.Clear();pageSwitch=null;
+        if(page==5)ShowLink();
         foreach(var option in Tuning.Options)if(option.page==page){
             if(rows.Children.Count>0)rows.Children.Add(Line());
             AddSetting(option);
@@ -3300,7 +3362,7 @@ sealed class Volume3 : IDisposable {
         public float dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
         public float sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
         public float x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-        public int loops,grab,merge,mode,reset,drains;
+        public int loops,grab,merge,mode,reset,drains,gate;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Ledge {
@@ -3314,11 +3376,14 @@ sealed class Volume3 : IDisposable {
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Stats {
-        public int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps;
+        public int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported;
         public float time,zmin,zmax,press,energy;
     }
     const string lib="SnowVolume.dll";
     [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_abi();
+    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_flight_size();
+    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_enter(IntPtr p,ref Flight shot);
+    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_take(IntPtr p,[Out] Flight[] shots,int capacity);
     [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern IntPtr snow_create(float w,float h,float depth,float spacing);
     [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern void snow_destroy(IntPtr p);
     [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_run(IntPtr p,ref Frame f,[In] Ledge[] strips,int count,[Out] Sphere[] balls,int capacity,out Stats stats);
@@ -3327,7 +3392,7 @@ sealed class Volume3 : IDisposable {
     internal static void Check(){
         if(!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,lib)))throw new FileNotFoundException(lib);
         int stamp=1000000*Size(typeof(Frame))+10000*Size(typeof(Ledge))+100*Size(typeof(Stats))+Size(typeof(Sphere));
-        if(stamp!=snow_abi())throw new InvalidOperationException("SnowVolume.dll ABI");
+        if(stamp!=snow_abi()||Size(typeof(Flight))!=snow_flight_size())throw new InvalidOperationException("SnowVolume.dll ABI");
     }
     public static Frame Settings(Tuning o){
         return new Frame{gravity=(float)o.Scale("gravity"),settle=(float)o.Scale("settle"),
@@ -3354,7 +3419,13 @@ sealed class Volume3 : IDisposable {
     public Stats Last {get;private set;}
     public Sphere[] Balls {get;private set;}
     public WriteableBitmap Image {get;private set;}
-    public Volume3(double logicalWidth,double logicalHeight,int pixelsX,int pixelsY){
+    readonly SnowLink link;
+    readonly Queue<Flight> incoming=new Queue<Flight>();
+    internal void Enter(Flight shot){
+        lock(sync){if(!stopped&&incoming.Count<32)incoming.Enqueue(shot);}
+    }
+    public Volume3(double logicalWidth,double logicalHeight,int pixelsX,int pixelsY,SnowLink connection=null){
+        link=connection;
         w=(float)logicalWidth;h=(float)logicalHeight;width=pixelsX;height=pixelsY;
         Balls=new Sphere[0];
         Image=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
@@ -3369,16 +3440,18 @@ sealed class Volume3 : IDisposable {
             Check();
             var pixels=new int[width*height];var faces=new Sphere[128];
             var samples=new Frame[MaxStroke];
+            var arrivals=new Flight[32];var exits=new Flight[16];
             float oldSpacing=0,oldDepth=0;
             for(;;){
                 signal.WaitOne();
-                Frame f;Ledge[] strips;int segments;
+                Frame f;Ledge[] strips;int segments,received=0;
                 lock(sync){
                     if(stopped)break;
                     if(!waiting)continue;
                     f=input;strips=pending;waiting=false;
                     motion.CopyTo(samples);segments=motion.Count;
                     motion.Clear();samples[segments++]=f;
+                    while(incoming.Count>0)arrivals[received++]=incoming.Dequeue();
                 }
                 if(scene==IntPtr.Zero||f.spacing!=oldSpacing||f.depth!=oldDepth||(f.reset&1)!=0){
                     if(scene!=IntPtr.Zero){snow_destroy(scene);scene=IntPtr.Zero;}
@@ -3386,15 +3459,27 @@ sealed class Volume3 : IDisposable {
                     if(scene==IntPtr.Zero)throw new InvalidOperationException("volume size");
                     oldSpacing=f.spacing;oldDepth=f.depth;
                 }
+                for(int j=0;j<received;j++)
+                    if(snow_enter(scene,ref arrivals[j])!=1)throw new InvalidOperationException("incoming sphere");
                 // Retain bends and grab/release transitions when rendering falls
                 // behind. The batch still costs at most six physics substeps.
                 Stats stats=new Stats();int count=0;
                 for(int i=0;i<segments;i++){
                     lock(sync){if(stopped)return;}
+                    int route=link==null?0:link.Route;
+                    samples[i].gate=Math.Sign(route);
                     samples[i].dt=Math.Min(.06f/segments,samples[i].dt);
                     count=snow_run(scene,ref samples[i],strips,strips.Length,faces,faces.Length,out stats);
-                    if(count<0||stats.live+stats.west+stats.east!=stats.added||float.IsNaN(stats.energy))
+                    if(count<0||stats.live+stats.west+stats.east+stats.exported!=stats.added||float.IsNaN(stats.energy))
                         throw new InvalidOperationException("volume state");
+                    if(route!=0){
+                        int sent=snow_take(scene,exits,exits.Length);
+                        if(sent<0)throw new InvalidOperationException("outbound sphere");
+                        for(int j=0;j<sent;j++)if(!link.Depart(exits[j],route)){
+                            var rebound=exits[j];rebound.vx*=-.07f;
+                            snow_enter(scene,ref rebound);
+                        }
+                    }
                 }
                 lock(sync){if(stopped)break;}
                 if(snow_pixels(scene,pixels,width,height)!=1)throw new InvalidOperationException("volume image");
@@ -3546,7 +3631,7 @@ partial class Drift {
         if(!options.Is("volume")){CloseVolume();volumeError=false;return;}
         if(fluid!=null||volumeError)return;
         if(held!=null)Release();
-        fluid=new Volume3(w,h,(int)Math.Ceiling(w),(int)Math.Ceiling(h));
+        fluid=new Volume3(w,h,(int)Math.Ceiling(w),(int)Math.Ceiling(h),link);
     }
     void Strip3(Shelf surface,float depth){
         used3.Add(surface);int key;
