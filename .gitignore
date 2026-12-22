@@ -1,0 +1,12 @@
+dist/
+validation/
+*.obj
+*.exe
+*.exp
+*.lib
+*.pdb
+native/*.dll
+*.log
+*.raw
+*.mp4
+.vs/

@@ -1,0 +1,591 @@
+// Snowfall | three-dimensional two-phase position-based solver. Distances
+// are DIPs, time in seconds. Y points down, +Z faces the desktop viewer.
+// One parcel carries a constant mass, also when compacted, melted or ejected.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+#include <random>
+#include <limits>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+using namespace std;
+using F=float;
+struct V {
+    F x=0,y=0,z=0;
+    V()=default; V(F a,F b,F c):x(a),y(b),z(c){}
+    V operator+(V a) const {return {x+a.x,y+a.y,z+a.z};}
+    V operator-(V a) const {return {x-a.x,y-a.y,z-a.z};}
+    V operator*(F a) const {return {x*a,y*a,z*a};}
+    V& operator+=(V a){x+=a.x;y+=a.y;z+=a.z;return *this;}
+    V& operator-=(V a){x-=a.x;y-=a.y;z-=a.z;return *this;}
+};
+static F dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static F norm2(V a){return dot(a,a);}
+static F len(V a){return sqrtf(norm2(a));}
+static V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+static V limited(V x,F m){F n=norm2(x);return n>m*m?x*(m/sqrtf(n)):x;}
+static F sat(F x){return clamp(x,0.f,1.f);}
+static F sq(F x){return x*x;}
+static F cube(F x){return x*x*x;}
+static constexpr F pi=3.14159265f;
+struct Frame {
+    F dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
+    F sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
+    F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
+    int loops,grab,merge,mode,reset,drains;
+};
+struct Ledge {F x0,x1,y,z0,z1,base,span;int key;};
+struct Grain {
+    V x,v,before,dp,grad;
+    F T=0,lambda=0,rho=0,gg=0,age=0,pack=0;
+    int bed=0; uint32_t id=0; bool water=false,dead=false;
+};
+struct Globe {
+    V x,v,omega,axis{1,0,0},up{0,1,0};
+    F r=1,warm=0,age=0,ground=0;int count=0,id=0,bed=0;
+};
+struct Pair { int i,j; };
+struct Face { F x,y,r,vx,vy,z,vz;int key; };
+struct Stats {
+    int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps;
+    F time,zmin,zmax,press,energy;
+};
+class Sim {
+public:
+    F W,H,D,d,wd,h,h2,invh2,k0,t=0,accum=0,source=0,stroke=0,px=-999,py=-999;
+    int nx,ny,nz,held=0,rolling=0,seq=0,parcel=0;
+    int bottle=0;
+    Frame a{};
+    Stats s{};
+    vector<Grain> g;
+    vector<Globe> b;
+    vector<Ledge> ledges;
+    vector<Pair> nearList;
+    vector<int> grid,next;
+    mt19937 random{7613};
+    F rnd(){return (random()>>8)*(1.f/16777216);}
+    F signedRand(){return rnd()*2-1;}
+    Sim(F w,F height,F depth,F spacing):W(w),H(height),D(depth),d(spacing){
+        wd=d*.795f;h=2.03f*d;h2=h*h;invh2=1/h2;
+        k0=315.f/(64*pi)*cube(wd/h);
+        nx=int(W/h)+5;ny=int((H+160)/h)+6;nz=int(D/h)+5;
+        grid.resize(size_t(nx)*ny*nz,-1);
+    }
+    F radius(int count)const{return d*.535f*cbrtf(float(max(1,count)));}
+    int units(F r)const{return max(1,int(.5f+cube(r/(d*.535f))));}
+    F bottom()const{return H;}
+    void add(V x,V v,bool water=false,bool fresh=true){
+        Grain p;p.x=p.before=x;p.v=v;p.water=water;p.id=++parcel;p.T=rnd()*.23f;
+        g.push_back(p);s.added+=fresh?1:0;
+    }
+    Globe& ball(V x,V v,int count,bool fresh=true){
+        Globe q;q.x=x;q.v=v;q.id=++seq;q.count=count;q.r=radius(count);
+        b.push_back(q);s.added+=fresh?count:0;return b.back();
+    }
+    void lattice(V lower,V extent,bool wet){
+        F gap=wet?wd:d;
+        for(F y=lower.y+gap*.5f;y<lower.y+extent.y;y+=gap)
+        for(F z=lower.z+gap*.5f;z<lower.z+extent.z;z+=gap)
+        for(F x=lower.x+gap*.5f;x<lower.x+extent.x;x+=gap)
+            add(V(x,y,z)+V(signedRand(),signedRand(),signedRand())*(gap*.025f),{},wet);
+    }
+    void setLedges(const Ledge* l,int n){
+        // Treat separated visible strips as parts of the same moving ledge.
+        if(n==int(ledges.size())&&(!n||memcmp(l,ledges.data(),n*sizeof(Ledge))==0))return;
+        auto shift=[&](V& p,int& key){
+            if(key<=0)return;
+            const Ledge* old=nullptr;
+            for(auto& e:ledges)if(e.key==key){old=&e;break;}
+            if(!old)return;
+            for(int j=0;j<n;j++)if(l[j].key==key){
+                F x=l[j].base+(p.x-old->base)*l[j].span/max(1.f,old->span);
+                if(x>=l[j].x0&&x<=l[j].x1){p.x=x;p.y+=l[j].y-old->y;return;}
+            }
+            key=0;
+        };
+        for(auto& p:g)shift(p.x,p.bed);
+        for(auto& q:b)shift(q.x,q.bed);
+        ledges.clear();if(n)ledges.assign(l,l+n);
+    }
+    int cell(V p)const{
+        int x=clamp(int(p.x/h)+2,1,nx-2),y=clamp(int((p.y+160)/h)+2,1,ny-2),z=clamp(int(p.z/h)+2,1,nz-2);
+        return x+nx*(y+ny*z);
+    }
+    void neighbors(){
+        fill(grid.begin(),grid.end(),-1);next.resize(g.size());nearList.clear();
+        for(int i=0;i<int(g.size());i++){
+            auto& p=g[i];if(p.dead)continue;
+            int c=cell(p.x);
+            for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++){
+                int k=c+nx*(y+ny*z);
+                for(int j=k-1;j<=k+1;j++)for(int m=grid[j];m>=0;m=next[m]){
+                    auto& q=g[m];
+                    F range=(p.water&&q.water)?h2:2.04f*d*d;
+                    if(norm2(p.x-q.x)<range)nearList.push_back({i,m});
+                }
+            }
+            next[i]=grid[c];grid[c]=i;
+        }
+    }
+    // A terrain surface only emits the mass of the current snowfall.
+    // Actual support and the evolving surface are resolved by the grains.
+    F snowAt(F x,F y){
+        F f=(x-a.axis+.14f*(y-H))/max(2.f,a.width);
+        return sq(max(0.f,1-.5f*f*f))*a.storm;
+    }
+    void precipitation(F dt){
+        if(a.mode||a.settle<=0||a.sun>0)return;
+        F total=W;
+        for(auto& e:ledges)total+=max(0.f,e.x1-e.x0);
+        source+=dt*total*D/(d*d*d)*a.settle*(.46f+1.63f*a.storm);
+        while(source>=1){
+            source--;
+            F at=rnd()*total,x=at,y=H;int bed=-1;
+            if(at>=W){
+                at-=W;
+                for(auto& e:ledges){
+                    F size=e.x1-e.x0;
+                    if(at<size){x=e.x0+at;y=e.y;bed=e.key;break;}
+                    at-=size;
+                }
+            }
+            if(x>W||x<0||rnd()*(.46f+1.63f*a.storm)>.46f+1.63f*snowAt(x,y))continue;
+            F z=d*.5f+rnd()*(D-d);
+            F top=y;
+            for(auto& p:g)if(!p.dead&&p.x.y<=y&&p.x.y>y-a.limit-2*d&&fabsf(p.x.x-x)<1.13f*d&&fabsf(p.x.z-z)<1.13f*d)
+                top=min(top,p.x.y-.5f*d);
+            if(y-top>=a.limit-d*.18f||top<d*.7f)continue;
+            F height=1.6f*d+rnd()*3*d;
+            if(bed==-1&&rnd()<.035f)height+=H*rnd()*.6f;
+            F wind=snowAt(x,y)*a.wind*24*signedRand();
+            add({x,top-height,z},{wind,16*a.speed,signedRand()*7});
+            g.back().bed=bed;
+        }
+    }
+    void breakBall(Globe& q,V normal,F speed){
+        int m=q.count; if(!m)return;
+        F r=q.r,scale=min(450.f,speed*.44f);
+        for(int k=0;k<m;k++){
+            V n;
+            do{n={signedRand(),signedRand(),signedRand()};}while(norm2(n)>1||norm2(n)<1e-4f);
+            V offset=n*(r*1.08f);
+            V v=q.v*.32f+cross(q.omega,offset)*.38f+n*scale;
+            v+=normal*(scale*(.09f+.58f*rnd())-min(0.f,dot(v,normal))*1.32f);
+            V start=q.x+offset;
+            start.x=clamp(start.x,.5f*d,W-d*.5f);start.y=min(H-d*.5f,start.y);start.z=clamp(start.z,.5f*d,D-.5f*d);
+            add(start,v,false,false);
+        }
+        if(held==q.id)held=0;
+        q.count=0;s.broken++;
+    }
+    F toughness(F r,F softness=0){
+        F drop=clamp(2400.f/max(1.f,r),70.f,180.f)+.8f*softness;
+        return a.strength*sqrtf(2840*drop);
+    }
+    void pushControl(F dt){
+        F dx=a.x-px;stroke-=dt;
+        if(a.grab!=held){
+            for(auto& q:b)if(q.id==held)q.v=limited(q.v*a.throwGain,1650);
+            held=a.grab;
+        }
+        if(!held&&fabsf(dx)>.28f&&fabsf(dx)<170&&a.x>=0&&px>=0){
+            int key=0;F bed=H,score=1e8f;
+            auto mark=[&](int k,F y){
+                F distance=y-py;
+                if(distance>=-3&&distance<=a.limit+6&&distance<score){score=distance;key=k;bed=y;}
+            };
+            mark(-1,H);
+            for(auto& e:ledges)if(px>=e.x0&&px<=e.x1)mark(e.key,e.y);
+            if(key&&a.y<=bed+4&&a.y>=bed-a.limit-7){
+                Globe* target=nullptr;
+                for(auto& q:b)if(q.count&&q.ground>.001f&&fabsf(q.x.x-px)<q.r+(rolling==q.id?92:14)
+                   &&fabsf(q.x.y+q.r-bed)<a.limit+6){target=&q;break;}
+                if(!target&&stroke<=0){
+                    int index=-1; F top=bed;
+                    for(int i=0;i<int(g.size());i++){
+                        auto& p=g[i];
+                        if(p.water||p.dead||fabsf(p.x.x-px)>11||p.x.y>bed||p.x.y<bed-a.limit-4||fabsf(p.v.y)>82)continue;
+                        if(p.x.y<top){top=p.x.y;index=i;}
+                    }
+                    if(index>=0&&top<bed&&py>top-9){
+                        V x=g[index].x;int count=0;
+                        for(auto& p:g)if(!p.water&&!p.dead&&norm2(p.x-x)<sq(2.42f*d)&&p.x.y<=bed+1){p.dead=true;count++;}
+                        x.y=top-radius(count)*.64f;x.z=clamp(x.z,D*.22f,D*.78f);
+                        target=&ball(x,{},count,false);target->ground=.06f;target->bed=key;
+                    }
+                }
+                if(target){
+                    F hand=clamp(dx/max(.006f,dt),-980.f,980.f);
+                    F boost=clamp((a.x-target->x.x)*245+(hand-target->v.x)*28,-12600.f,12600.f)*dt;
+                    if(dx*boost>0)target->v.x+=boost/(1+sq(target->r/40));
+                    rolling=target->id;stroke=.135f;
+                }
+            }
+        }
+        px=a.x;py=a.y;
+    }
+    void collideBalls(){
+        for(int i=0;i<int(b.size());i++)for(int j=i+1;j<int(b.size());j++){
+            auto& p=b[i];auto& q=b[j];
+            if(!p.count||!q.count)continue;
+            V delta=q.x-p.x;
+            F dist=len(delta),overlap=p.r+q.r-dist;
+            if(overlap<=0)continue;
+            V n=dist>.0001f?delta*(1/dist):V(1,0,0);
+            F approach=dot(p.v-q.v,n);
+            if(approach>max(toughness(p.r),toughness(q.r))){
+                breakBall(p,n*(-1),approach);breakBall(q,n,approach);continue;
+            }
+            F f=F(p.count)/(p.count+q.count);
+            if(a.merge&&max(p.r,q.r)>1.2f*min(p.r,q.r)&&approach<370&&p.id!=held&&q.id!=held&&
+               radius(p.count+q.count)<=a.maxRadius*1.32f){
+                p.x=p.x*f+q.x*(1-f);p.v=p.v*f+q.v*(1-f);
+                p.omega=p.omega*f+q.omega*(1-f);
+                p.count+=q.count;p.r=radius(p.count);q.count=0;s.merged++;continue;
+            }
+            p.x-=n*(overlap*(1-f));q.x+=n*(overlap*f);
+            if(approach>0){p.v-=n*(approach*1.13f*(1-f));q.v+=n*(approach*1.13f*f);}
+        }
+    }
+    void spheres(F dt){
+        for(auto& q:b){
+            if(!q.count)continue;
+            F r=q.r;q.age+=dt;
+            if(a.sun>0){
+                F dx=q.x.x-a.sx;
+                F exposure=sat(1-(sqrtf(dx*dx+sq(q.x.y-a.sy))-q.r-13)/110);
+                F dr=dt*a.sun*a.melt*(2.2f+1.9f/(1+sq(dx/(W*.24f)))+24*a.heat*sq(exposure));
+                q.warm+=dr*3*q.count/max(r,1.f);
+                while(q.warm>=1&&q.count){
+                    q.warm-=1;q.count--;s.thawed++;
+                    F th=rnd()*pi*2;
+                    V offset(cosf(th)*r*.67f,r*.75f,sinf(th)*r*.67f);
+                    add(q.x+offset,q.v*.72f+cross(q.omega,offset)*.2f,true,false);
+                }
+                if(!q.count)continue;
+                q.r=r=radius(q.count);
+            }
+            bool grip=held==q.id;
+            q.ground=max(0.f,q.ground-dt);
+            q.v.y+=1420*a.gravity*dt;
+            if(grip){
+                V dest(a.dragX,a.dragY,D*.5f);
+                q.v+=limited((dest-q.x)*3000-q.v*88,48000)*dt;
+                q.ground=0;q.bed=0;
+            }
+            q.v=limited(q.v,1900);
+            V last=q.x;
+            q.x+=q.v*dt;
+            if(q.x.x<r||q.x.x>W-r){
+                F sign=q.x.x<r?1.f:-1.f;
+                F speed=-q.v.x*sign;
+                q.x.x=sign>0?r:W-r;
+                if(speed*1.07f>.92f*toughness(r)){breakBall(q,V(sign,0,0),speed);continue;}
+                if(speed>0)q.v.x=sign*speed*.07f;
+            }
+            F padding=min(r,D*.48f);
+            if(q.x.z<padding||q.x.z>D-padding){
+                q.x.z=clamp(q.x.z,padding,D-padding);q.v.z*=-.11f;
+            }
+            F floor=H;int bed=-1;
+            for(auto& e:ledges)if(e.y<floor&&e.y>2*r&&q.x.x>=e.x0&&q.x.x<=e.x1&&
+                q.x.z>=e.z0&&q.x.z<=e.z1&&last.y+r<=e.y+.45f&&q.v.y>=0){floor=e.y;bed=e.key;}
+            F contact=0,support=0;V reaction;
+            if(q.x.y+r>=floor){
+                if(!grip&&q.v.y>=toughness(r)){q.x.y=floor-r;breakBall(q,V(0,-1,0),q.v.y);continue;}
+                q.x.y=floor-r;q.v.y=min(0.f,q.v.y);contact=1;q.bed=bed;
+            }
+            int limit=units(a.maxRadius),picked=0,hits=0;
+            for(auto& p:g){
+                if(p.dead)continue;
+                F grain=(p.water?wd:d)*.5f;
+                V diff=p.x-q.x;F dist2=norm2(diff);
+                if(dist2>=sq(r+grain)||dist2<1e-8f)continue;
+                F dist=sqrtf(dist2);V n=diff*(1/dist);
+                if(!p.water&&n.y>.2f){
+                    if(p.x.y<floor&&floor-p.x.y>0&&floor-p.x.y<=a.limit+6&&q.x.y>=floor-1.9f*r-a.limit){
+                        if(!grip&&q.v.y>toughness(r,floor-p.x.y)){
+                            q.count+=picked;picked=0;
+                            breakBall(q,n*(-1),q.v.y);break;
+                        }
+                        hits++;support=max(support,(r+grain-dist)*n.y);
+                    }
+                    if(!grip&&q.count+picked<limit&&fabsf(q.v.x)>32&&q.v.y<200&&
+                       fabsf(p.v.y)<140&&n.x*q.v.x>=-32&&
+                       rnd()<sat((fabsf(q.v.x)+22)*dt/d*.83f)){
+                        p.dead=true;picked++;continue;
+                    }
+                }
+                V surface=q.v+cross(q.omega,n*r);
+                F penetration=r+grain-dist;
+                F closing=max(0.f,dot(surface-p.v,n));
+                F impulse=(p.water?.80f:.58f)*closing;
+                p.x+=n*min(penetration,grain*.94f);
+                p.v+=n*impulse;
+                reaction-=n*impulse;
+            }
+            if(!q.count)continue;
+            q.v+=reaction*(1.f/q.count);
+            if(picked){
+                F factor=F(q.count)/(q.count+picked);
+                q.count+=picked;q.r=radius(q.count);q.v.x*=factor;q.v.z*=factor;
+                q.omega=q.omega*(factor*r/q.r);
+            }
+            if(hits&&support>0&&!grip){
+                contact=1;
+                q.x.y-=min(support*.64f,d*.35f);
+                q.v.y=min(q.v.y,0.f);
+                q.bed=bed;
+            }
+            if(contact&&!grip){
+                q.ground=.052f;
+                V slip(q.v.x-q.omega.z*r,0,q.v.z+q.omega.x*r);
+                V friction=limited(slip*(-1.f/3.5f),dt*1420*a.gravity*1.18f);
+                q.v+=friction;q.omega+=cross(V(0,1,0),friction)*(2.5f/r);
+                F drag=dt*a.friction*(rolling==q.id&&stroke>0?45:105);
+                q.v.x-=clamp(q.v.x,-drag,drag);q.v.z-=clamp(q.v.z,-drag,drag);
+                q.v.x/=1+dt*(.66f+.0014f*fabsf(q.v.x));q.v.z/=1+dt*1.8f;
+            }
+            if(q.ground<=0)q.bed=0;
+            q.omega=q.omega*(1/(1+dt*(grip?2.f:.31f)));
+            // Advect an orthonormal material basis with angular velocity.
+            V rotation=q.omega*dt;
+            q.axis+=cross(rotation,q.axis);q.axis=q.axis*(1/max(.001f,len(q.axis)));
+            q.up+=cross(rotation,q.up);q.up-=q.axis*dot(q.axis,q.up);q.up=q.up*(1/max(.001f,len(q.up)));
+        }
+        collideBalls();
+        b.erase(remove_if(b.begin(),b.end(),[](const Globe& q){return !q.count;}),b.end());
+    }
+    void project(Grain& p,F radius){
+        p.x.x=clamp(p.x.x,radius,W-radius);
+        p.x.z=clamp(p.x.z,radius,D-radius);
+        if(p.x.y>=H-radius){p.x.y=H-radius;p.bed=-1;}
+        if(p.x.y<-140)p.x.y=-140;
+        for(auto& e:ledges){
+            if(p.x.x<e.x0||p.x.x>e.x1||p.x.z<e.z0||p.x.z>e.z1)continue;
+            // The front lip of a ledge has a row of drainage gaps. Powder
+            // bridges them until it melts. Free liquid can spill in Z as
+            // well as over either lateral end of the window.
+            if(p.water&&p.x.z>e.z1-d*1.05f)continue;
+            if(p.before.y<=e.y-radius+.35f&&p.x.y>e.y-radius){
+                p.x.y=e.y-radius;p.bed=e.key;
+            }
+        }
+        if(a.mode){
+            // A finite-depth rock splits the stream in the inspection tank.
+            V o(W*.54f,H-5,D*.50f);
+            V u=p.x-o;F r=19+radius;
+            if(norm2(u)<sq(r))p.x=o+u*(r/max(.0001f,len(u)));
+            if(t<2.1f&&p.water&&p.before.x<W*.318f)
+                p.x.x=min(p.x.x,W*.318f-radius);
+        }
+    }
+    void predict(F dt){
+        for(auto& p:g){
+            if(p.dead)continue;
+            p.age+=dt;
+            if(!p.water&&a.sun>0){
+                F dx=p.x.x-a.sx,dy=p.x.y-a.sy;
+                F heat=a.sun*a.melt;
+                F sunward=1/(1+sq(dx/(W*.21f)));
+                F close=sat(1-sqrtf(dx*dx+dy*dy)/105);
+                p.T+=dt*heat*(.078f+.138f*sunward+1.25f*sq(close)*a.heat);
+                if(p.T>=1){p.water=true;p.bed=0;s.thawed++;}
+            }
+            p.before=p.x;
+            p.v.y+=dt*1420*a.gravity*(p.water?1.f:.997f);
+            if(!p.water&&p.age<.55f){
+                p.v.x+=dt*a.wind*snowAt(p.x.x,p.x.y)*42;
+                p.v=p.v*(1/(1+.55f*dt));
+            }
+            if(p.water&&p.x.y>H-1.4f*d&&a.drains){
+                F side=clamp((p.x.x-W*.5f)/max(d,W*.08f),-1.f,1.f);
+                p.v.x+=dt*(a.flow*.85f*side-p.v.x)*3.3f;
+            }
+            if(p.water&&p.x.y<H-2*d)for(auto& e:ledges){
+                if(p.x.x>=e.x0&&p.x.x<=e.x1&&p.x.y<e.y&&p.x.y>e.y-2.2f*d)
+                    p.v.z+=dt*(a.flow*.30f-p.v.z)*4.1f;
+            }
+            if(p.water&&(fabsf(p.v.y)>95||p.v.x*p.v.x>7000))p.bed=0;
+            p.x+=limited(p.v,1550)*dt;
+            project(p,(p.water?wd:d)*.5f);
+        }
+    }
+    // Density >= rest density activates the unilateral incompressibility
+    // constraint. Each pair contributes equal and opposite corrections.
+    void constraints(){
+        const F rest=wd/d;
+        for(auto& p:g){
+            p.dp=V();
+            if(p.water){p.rho=k0;p.grad=V();p.gg=0;}
+        }
+        for(auto pair:nearList){
+            auto& p=g[pair.i];auto& q=g[pair.j];
+            V delta=p.x-q.x;F rr=norm2(delta);
+            if(p.water&&q.water){
+                F w=max(0.f,1-rr*invh2),u=k0*w*w;
+                p.rho+=u*w;q.rho+=u*w;
+                V grad=delta*(-6*invh2*u);
+                p.grad+=grad;q.grad-=grad;
+                F n=norm2(grad);p.gg+=n;q.gg+=n;
+            }
+        }
+        for(auto& p:g)if(p.water){
+            F pressure=max(p.rho-1,0.f);
+            p.lambda=-pressure/(norm2(p.grad)+p.gg+.02f*invh2);
+            s.press=max(s.press,pressure);
+        }
+        for(auto pair:nearList){
+            auto& p=g[pair.i];auto& q=g[pair.j];
+            V delta=p.x-q.x;
+            F rr=norm2(delta);
+            if(rr<1e-12f){delta=V(.00011f,.0002f,.00017f);rr=norm2(delta);}
+            if(p.water&&q.water){
+                F w=max(0.f,1-rr*invh2);
+                V dp=delta*(-6*invh2*k0*w*w*(p.lambda+q.lambda));
+                // A short-range core suppresses pairing at a free surface.
+                if(rr<sq(wd*.76f))dp+=delta*(.38f*(wd*.76f/sqrtf(rr)-1));
+                else if(rr>sq(wd)&&rr<sq(wd*1.62f))
+                    dp-=delta*(.0014f*a.viscosity*(1-rr*invh2));
+                p.dp+=dp;q.dp-=dp;continue;
+            }
+            F dist=sqrtf(rr);
+            bool snow=!p.water&&!q.water;
+            F gap=d*(snow?1-.045f*(p.pack+q.pack):(.5f+.5f*rest));
+            F overlap=gap-dist;
+            V n=delta*(1/dist);
+            if(overlap>0){
+                V dp=n*(overlap*(snow?.31f:.36f));
+                if(snow){
+                    V change=(p.x-p.before)-(q.x-q.before);
+                    V shear=change-n*dot(change,n);
+                    dp-=limited(shear*.28f,overlap*.31f*a.friction);
+                    if(overlap>.115f*d){p.pack=min(1.f,p.pack+.016f);q.pack=min(1.f,q.pack+.016f);}
+                }
+                p.dp+=dp;q.dp-=dp;
+                if(p.bed&&!q.bed&&n.y>.27f)q.bed=p.bed;
+                if(q.bed&&!p.bed&&n.y<-.27f)p.bed=q.bed;
+            }else if(snow&&dist<gap*1.14f&&norm2(p.v-q.v)<4900){
+                // Short-range wet-snow cohesion. High strain breaks a bond.
+                F bond=.052f*a.cohesion*(1+.31f*(p.T+q.T));
+                V dp=n*(overlap*bond);
+                p.dp+=dp;q.dp-=dp;
+            }
+        }
+        for(auto& p:g)if(!p.dead){
+            p.x+=limited(p.dp,d*.24f);
+            project(p,(p.water?wd:d)*.5f);
+        }
+    }
+    void correct(F dt){
+        for(auto& p:g)if(!p.dead){
+            p.v=limited((p.x-p.before)*(1/dt),1580);
+            if(!p.water&&p.bed&&fabsf(p.v.y)<50){
+                F drag=1/(1+dt*(fabsf(p.v.y)<10?14:6));
+                p.v.x*=drag;p.v.z*=drag;
+            }
+            p.dp=V();
+        }
+        for(auto pair:nearList){
+            auto& p=g[pair.i];auto& q=g[pair.j];
+            F w=max(0.f,1-norm2(p.x-q.x)*invh2);
+            if(w<=0)continue;
+            F c=p.water&&q.water?.017f*a.viscosity:(p.water||q.water?.014f:.052f);
+            V exchange=(q.v-p.v)*(c*w*w);
+            p.dp+=exchange;q.dp-=exchange;
+            if(p.water!=q.water&&a.sun>0){
+                auto& ice=p.water?q:p;
+                ice.T+=dt*w*.021f*a.melt*a.sun;
+            }
+        }
+        for(auto& p:g)if(!p.dead){
+            p.v+=limited(p.dp,168);
+            if(p.water&&a.drains&&p.x.y>=H-wd*.88f){
+                if(p.x.x<1.24f*d){s.west++;p.dead=true;}
+                else if(p.x.x>W-1.24f*d){s.east++;p.dead=true;}
+            }
+        }
+        g.erase(remove_if(g.begin(),g.end(),[](const Grain& p){return p.dead;}),g.end());
+    }
+    void step(F dt){
+        t+=dt;s.steps++;
+        precipitation(dt);spheres(dt);predict(dt);neighbors();
+        for(int k=0;k<a.loops;k++)constraints();
+        correct(dt);
+    }
+    void tank(){
+        // Water behind a gate. Snow on the far side of a granite boulder.
+        lattice(V(d,H-46,d),V(W*.318f-2*d,46,D-2*d),true);
+        F spacing=d*1.01f;
+        for(F x=.66f*W;x<W-d;x+=spacing)for(F z=d;z<D-d;z+=spacing){
+            F height=2.5f+43*expf(-sq((x-.82f*W)/37)-sq((z-.42f*D)/33))+
+                14*expf(-sq((x-.89f*W)/25)-sq((z-.83f*D)/26));
+            for(F y=0;y<height;y+=spacing)add({x+signedRand()*.25f,H-y-d*.5f,z+signedRand()*.25f},{});
+        }
+        ball({.74f*W,35,D*.52f},{104,640,-45},units(19));
+    }
+    void stats(){
+        s.snow=s.water=s.packed=0;s.balls=int(b.size());s.time=t;s.zmin=D;s.zmax=0;s.energy=0;
+        for(auto& p:g){
+            if(p.water)s.water++;else s.snow++;
+            s.zmin=min(s.zmin,p.x.z);s.zmax=max(s.zmax,p.x.z);
+            s.energy+=norm2(p.v);
+        }
+        for(auto& q:b)s.packed+=q.count;
+        s.live=s.water+s.snow+s.packed;
+    }
+    void run(const Frame& frame,const Ledge* l,int count){
+        a=frame;a.loops=clamp(a.loops,1,10);s.press=0;
+        if(a.mode){
+            if(!s.steps&&!s.added)tank();
+            if((a.reset&2)!=0)ball({.25f*W,23,D*(.33f+.34f*rnd())},{192,735,signedRand()*97},units(17));
+            a.gravity=.43f*frame.gravity;
+            a.drains=t>=9.5f;
+            a.sun=sat((t-4.4f)*.7f);a.sx=W*(.83f-.065f*(t-5));a.sy=33;
+            a.melt*=1.24f;
+            if(a.reset&4){a.sun=1;a.melt*=1.5f;a.drains=1;}
+            if(!bottle&&t>3.35f){
+                ball({W*.22f,32,D*.57f},{117,660,-38},units(15));bottle=1;
+            }
+        }
+        setLedges(l,count);pushControl(a.dt);
+        accum+=clamp(a.dt,0.f,.085f);
+        constexpr F tick=1.f/100;
+        while(accum>=tick-.000001f){step(tick);accum-=tick;}
+        stats();
+    }
+#include "Surface3D.inl"
+};
+#ifdef SNOW_TEST
+#include "Verify3D.inl"
+#else
+#define API extern "C" __declspec(dllexport)
+API void* snow_create(F w,F h,F dep,F space){
+    try{
+        if(!(w>=64&&h>=64&&w<=16384&&h<=16384&&dep>=24&&dep<=200&&space>=2.5f&&space<=8))return nullptr;
+        return new Sim(w,h,dep,space);
+    }catch(...){return nullptr;}
+}
+API void snow_destroy(Sim* sim){delete sim;}
+API int snow_run(Sim* sim,Frame* frame,Ledge* ledges,int count,Face* faces,int cap,Stats* stats){
+    try{
+        if(!sim||!frame||!stats||count<0||(count&&!ledges)||!faces)return -1;
+        sim->run(*frame,ledges,count);*stats=sim->s;
+        int n=0;
+        for(auto& q:sim->b){
+            if(n>=cap)break;
+            faces[n++]={q.x.x,q.x.y,q.r,q.v.x,q.v.y,q.x.z,q.v.z,q.id};
+        }
+        return n;
+    }catch(...){return -1;}
+}
+API int snow_pixels(Sim* sim,uint32_t* out,int width,int height){
+    try{
+        if(!sim||!out||width<=0||height<=0)return 0;
+        sim->render(out,width,height);return 1;
+    }catch(...){return 0;}
+}
+API int snow_abi(){return sizeof(Frame)*1000000+sizeof(Ledge)*10000+sizeof(Stats)*100+sizeof(Face);}
+#endif
