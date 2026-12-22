@@ -10,6 +10,11 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <exception>
 using namespace std;
 using F=float;
 struct V {
@@ -30,11 +35,75 @@ static F sat(F x){return clamp(x,0.f,1.f);}
 static F sq(F x){return x*x;}
 static F cube(F x){return x*x*x;}
 static constexpr F pi=3.14159265f;
+// Persistent workers per live 3D scene. The caller participates, small passes
+// run inline, and no worker spins while the overlay is paused. A pass ends
+// before its captured data can be reused by the next stage of the solver.
+class SceneJobs {
+    mutex gate;
+    condition_variable start,finish;
+    vector<thread> workers;
+    atomic<int> cursor{0};
+    int remaining=0,total=0;
+    unsigned generation=0;
+    bool ending=false,initialized=false;
+    void* capture=nullptr;
+    void (*call)(void*,int)=nullptr;
+    exception_ptr error;
+    void help(){
+        try{
+            for(;;){
+                int k=cursor.fetch_add(1,memory_order_relaxed);
+                if(k>=total)break;
+                call(capture,k);
+            }
+        }catch(...){
+            lock_guard<mutex> lock(gate);
+            if(!error)error=current_exception();
+        }
+    }
+    void threadMain(){
+        unsigned seen=0;
+        unique_lock<mutex> lock(gate);
+        for(;;){
+            start.wait(lock,[&]{return ending||seen!=generation;});
+            if(ending)return;
+            seen=generation;
+            lock.unlock();help();lock.lock();
+            if(--remaining==0)finish.notify_one();
+        }
+    }
+public:
+    ~SceneJobs(){
+        {lock_guard<mutex> lock(gate);ending=true;}
+        start.notify_all();
+        for(auto& t:workers)t.join();
+    }
+    template<class Body> void run(int count,bool enabled,Body body){
+        if(count<2||!enabled){for(int k=0;k<count;k++)body(k);return;}
+        if(!initialized){
+            initialized=true;workers.reserve(3);
+            int n=min(3,int(thread::hardware_concurrency())/3);
+            try{for(int k=0;k<n;k++)workers.emplace_back(&SceneJobs::threadMain,this);}
+            catch(const system_error&){/* keep the workers we could start */}
+        }
+        if(workers.empty()){for(int k=0;k<count;k++)body(k);return;}
+        {
+            lock_guard<mutex> lock(gate);
+            total=count;capture=&body;cursor=0;remaining=int(workers.size());error=nullptr;
+            call=[](void* ctx,int k){(*static_cast<Body*>(ctx))(k);};
+            generation++;
+        }
+        start.notify_all();help();
+        unique_lock<mutex> lock(gate);
+        finish.wait(lock,[this]{return remaining==0;});
+        if(error)rethrow_exception(error);
+    }
+};
 struct Frame {
     F dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
     F sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
     F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-    int loops,grab,merge,mode,reset,drains,gate;
+    int loops,grab,merge,mode,reset,drains,gate,fast;
 };
 struct Flight {
     F y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
@@ -66,7 +135,13 @@ public:
     vector<Globe> b;
     vector<Flight> departures;
     vector<Ledge> ledges;
-    vector<Pair> nearList;
+    SceneJobs jobs;
+    // A pair belongs to its rightmost cell. Even bands touch only their
+    // own cells and the last column of the odd band to the left, and vice
+    // versa. This keeps equal-and-opposite updates race-free without locks.
+    struct Band {vector<int> cells;vector<Pair> dry,wet;};
+    vector<Band> bands;
+    size_t pairCount=0,liquidCount=0;
     vector<int> grid,next;
     mt19937 random{7613};
     F rnd(){return (random()>>8)*(1.f/16777216);}
@@ -76,6 +151,7 @@ public:
         k0=315.f/(64*pi)*cube(wd/h);
         nx=int(W/h)+5;ny=int((H+160)/h)+6;nz=int(D/h)+5;
         grid.resize(size_t(nx)*ny*nz,-1);
+        bands.resize((nx+1)/2);
     }
     F radius(int count)const{return d*.535f*cbrtf(float(max(1,count)));}
     int units(F r)const{return max(1,int(.5f+cube(r/(d*.535f))));}
@@ -137,20 +213,50 @@ public:
         return x+nx*(y+ny*z);
     }
     void neighbors(){
-        fill(grid.begin(),grid.end(),-1);next.resize(g.size());nearList.clear();
+        for(auto& band:bands){
+            for(int k:band.cells)grid[k]=-1;
+            band.cells.clear();band.dry.clear();band.wet.clear();
+        }
+        next.resize(g.size());
         for(int i=0;i<int(g.size());i++){
             auto& p=g[i];if(p.dead)continue;
             int c=cell(p.x);
-            for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++){
-                int k=c+nx*(y+ny*z);
-                for(int j=k-1;j<=k+1;j++)for(int m=grid[j];m>=0;m=next[m]){
-                    auto& q=g[m];
-                    F range=(p.water&&q.water)?h2:2.04f*d*d;
-                    if(norm2(p.x-q.x)<range)nearList.push_back({i,m});
-                }
-            }
+            if(grid[c]<0)bands[(c%nx)/2].cells.push_back(c);
             next[i]=grid[c];grid[c]=i;
         }
+        // Enumerate each cell pair once. Skip all empty cell pairs before
+        // entering the particle loop, including the empty sky above a ledge.
+        const F dryRange=2.04f*d*d;
+        jobs.run(int(bands.size()),g.size()>=2300,[&](int index){
+            auto& band=bands[index];
+            for(int c:band.cells){
+                int heads[13],used=0;
+                for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++){
+                    const int k=c+nx*(y+ny*z);
+                    if(grid[k-1]>=0)heads[used++]=grid[k-1];
+                    if((z<0||(!z&&y<0))&&grid[k]>=0)heads[used++]=grid[k];
+                }
+                for(int i=grid[c];i>=0;i=next[i]){
+                    const auto& p=g[i];
+                    for(int j=-1;j<used;j++){
+                        for(int m=j<0?next[i]:heads[j];m>=0;m=next[m]){
+                            const auto& q=g[m];
+                            bool liquid=p.water&&q.water;
+                            if(norm2(p.x-q.x)<(liquid?h2:dryRange))
+                                (liquid?band.wet:band.dry).push_back({i,m});
+                        }
+                    }
+                }
+            }
+        });
+        pairCount=liquidCount=0;
+        for(auto& b:bands){pairCount+=b.dry.size()+b.wet.size();liquidCount+=b.wet.size();}
+    }
+    template<class Body> void contacts(size_t count,Body body){
+        if(!count)return;
+        for(int offset=0;offset<2;offset++)
+            jobs.run((int(bands.size())+1-offset)/2,count>=26000,
+                     [&](int k){body(bands[k*2+offset]);});
     }
     // A terrain surface only emits the mass of the current snowfall.
     // Actual support and the evolving surface are resolved by the grains.
@@ -481,36 +587,42 @@ public:
             p.dp=V();
             if(p.water){p.rho=k0;p.grad=V();p.gg=0;}
         }
-        for(auto pair:nearList){
+        contacts(liquidCount,[&](Band& band){
+          for(auto pair:band.wet){
             auto& p=g[pair.i];auto& q=g[pair.j];
             V delta=p.x-q.x;F rr=norm2(delta);
-            if(p.water&&q.water){
-                F w=max(0.f,1-rr*invh2),u=k0*w*w;
-                p.rho+=u*w;q.rho+=u*w;
-                V grad=delta*(-6*invh2*u);
-                p.grad+=grad;q.grad-=grad;
-                F n=norm2(grad);p.gg+=n;q.gg+=n;
-            }
-        }
-        for(auto& p:g)if(p.water){
+            F w=max(0.f,1-rr*invh2),u=k0*w*w;
+            p.rho+=u*w;q.rho+=u*w;
+            V grad=delta*(-6*invh2*u);
+            p.grad+=grad;q.grad-=grad;
+            F n=norm2(grad);p.gg+=n;q.gg+=n;
+          }
+        });
+        if(liquidCount)for(auto& p:g)if(p.water){
             F pressure=max(p.rho-1,0.f);
             p.lambda=-pressure/(norm2(p.grad)+p.gg+.02f*invh2);
             s.press=max(s.press,pressure);
         }
-        for(auto pair:nearList){
+        contacts(pairCount,[&](Band& band){
+          for(auto pair:band.wet){
             auto& p=g[pair.i];auto& q=g[pair.j];
             V delta=p.x-q.x;
             F rr=norm2(delta);
             if(rr<1e-12f){delta=V(.00011f,.0002f,.00017f);rr=norm2(delta);}
-            if(p.water&&q.water){
-                F w=max(0.f,1-rr*invh2);
-                V dp=delta*(-6*invh2*k0*w*w*(p.lambda+q.lambda));
-                // A short-range core suppresses pairing at a free surface.
-                if(rr<sq(wd*.76f))dp+=delta*(.38f*(wd*.76f/sqrtf(rr)-1));
-                else if(rr>sq(wd)&&rr<sq(wd*1.62f))
-                    dp-=delta*(.0014f*a.viscosity*(1-rr*invh2));
-                p.dp+=dp;q.dp-=dp;continue;
-            }
+            F w=max(0.f,1-rr*invh2);
+            V dp=delta*(-6*invh2*k0*w*w*(p.lambda+q.lambda));
+            // A short-range core suppresses pairing at a free surface.
+            if(rr<sq(wd*.76f))dp+=delta*(.38f*(wd*.76f/sqrtf(rr)-1));
+            else if(rr>sq(wd)&&rr<sq(wd*1.62f))
+                dp-=delta*(.0014f*a.viscosity*(1-rr*invh2));
+            p.dp+=dp;q.dp-=dp;
+          }
+          for(auto pair:band.dry){
+            auto& p=g[pair.i];auto& q=g[pair.j];
+            V delta=p.x-q.x;
+            F rr=norm2(delta);
+            if(rr<1e-12f){delta=V(.00011f,.0002f,.00017f);rr=norm2(delta);}
+            if(rr>sq(d*1.14f))continue;
             F dist=sqrtf(rr);
             bool snow=!p.water&&!q.water;
             F gap=d*(snow?1-.045f*(p.pack+q.pack):(.5f+.5f*rest));
@@ -533,7 +645,8 @@ public:
                 V dp=n*(overlap*bond);
                 p.dp+=dp;q.dp-=dp;
             }
-        }
+          }
+        });
         for(auto& p:g)if(!p.dead){
             p.x+=limited(p.dp,d*.24f);
             project(p,(p.water?wd:d)*.5f);
@@ -548,7 +661,8 @@ public:
             }
             p.dp=V();
         }
-        for(auto pair:nearList){
+        contacts(pairCount,[&](Band& band){
+          for(auto* list:{&band.dry,&band.wet})for(auto pair:*list){
             auto& p=g[pair.i];auto& q=g[pair.j];
             F w=max(0.f,1-norm2(p.x-q.x)*invh2);
             if(w<=0)continue;
@@ -559,7 +673,8 @@ public:
                 auto& ice=p.water?q:p;
                 ice.T+=dt*w*.021f*a.melt*a.sun;
             }
-        }
+          }
+        });
         for(auto& p:g)if(!p.dead){
             p.v+=limited(p.dp,168);
             if(p.water&&a.drains&&p.x.y>=H-wd*.88f){

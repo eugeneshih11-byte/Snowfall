@@ -2,11 +2,45 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Automation;
 using C=System.Windows.Controls;
 
+// Read only the two local layout entries. Never reuse or send a PowerToys
+// pairing secret, device identifier, or display name over the network.
+internal sealed class ScreenOrder {
+    internal int Seat;
+    internal string Here,There;
+    internal static ScreenOrder Parse(string json,string host){
+        var fallback=new ScreenOrder{Here=host,There="另一台電腦"};
+        if(String.IsNullOrEmpty(json)||json.Length>131072)return fallback;
+        var matrix=Regex.Match(json,"\"MachineMatrixString\"\\s*:\\s*\\[([^\\]]{1,512})\\]");
+        if(!matrix.Success||!Regex.IsMatch(json,"\"MatrixOneRow\"\\s*:\\s*(?:\\{\\s*\"value\"\\s*:\\s*)?true"))return fallback;
+        var labels=new List<string>();
+        foreach(Match m in Regex.Matches(matrix.Groups[1].Value,"\"([^\"]*)\"")){
+            string label=m.Groups[1].Value.Trim();
+            if(label.Length==0)continue;
+            if(!Regex.IsMatch(label,"^[\\p{L}\\p{N}_.-]{1,63}$"))return fallback;
+            labels.Add(label);
+        }
+        if(labels.Count!=2||String.Equals(labels[0],labels[1],StringComparison.OrdinalIgnoreCase))return fallback;
+        for(int i=0;i<2;i++)if(String.Equals(host,labels[i],StringComparison.OrdinalIgnoreCase))
+            return new ScreenOrder{Here=labels[i],There=labels[1-i],Seat=i==0?1:-1};
+        return fallback;
+    }
+    internal static ScreenOrder Load(){
+        string host=Environment.MachineName;
+        string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                 "Microsoft","PowerToys","MouseWithoutBorders","settings.json");
+        try{
+            if(File.Exists(file)&&new FileInfo(file).Length<=131072)return Parse(File.ReadAllText(file),host);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        return Parse("",host);
+    }
+}
 sealed partial class WeatherDesk {
     readonly SnowLink link;
     C.Button reset,localPicker,startLink,copyLink,trial,leftRole,rightRole,applyPeer;
@@ -18,19 +52,93 @@ sealed partial class WeatherDesk {
     readonly C.TextBlock linkStatus=Text("●   未連線",13,"#A1B9D1",true);
     C.StackPanel linkPanel;
     LinkAddress local;
-    int role=1;
-    bool wasPaired,linkPaused,editingPeer,extractedAddress;
+    int role=1,shownSeat;
+    ScreenOrder screens;
+    C.Button swapScreens,followLayout;
+    C.Grid devices;
+    C.TextBlock layoutNote;
+    bool demoLayout;
+    bool wasPaired,linkPaused,editingPeer,extractedAddress,manualNetwork;
     const string RightInstructions="右機選「本機在右邊」，貼上左機的完整配對碼，再按「加入配對」。";
     DateTime lastTrial=DateTime.MinValue;
 
-    static C.Button RoleButton(string label,string subtitle){
-        var b=Button(label);b.Height=65;b.HorizontalContentAlignment=HorizontalAlignment.Left;
+    static void DeviceCaption(C.Button b,string label,string subtitle){
         var face=Row();
         face.Children.Add(NavSymbol("M1 2 H19 V14 H1 Z M10 14 V18 M6 18 H14", "#88E9DF",23));
         var words=new C.StackPanel{Margin=new Thickness(12,0,0,0)};
         words.Children.Add(Text(label,14,"#EBF7FF",true));
         var small=Text(subtitle,11,"#ABBDD3",false);small.Margin=new Thickness(0,2,0,0);
-        words.Children.Add(small);face.Children.Add(words);b.Content=face;return b;
+        words.Children.Add(small);face.Children.Add(words);b.Content=face;
+    }
+    C.Button DeviceCard(int seat){
+        var b=Button(seat==1?"本機在左邊":"本機在右邊");
+        b.Height=62;b.HorizontalContentAlignment=HorizontalAlignment.Left;
+        var slide=new TranslateTransform();
+        b.RenderTransform=slide;
+        bool held=false;Point start=new Point();
+        b.PreviewMouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(link!=null&&link.Paired&&!link.CanReorder)return;
+            start=e.GetPosition(devices);held=b.CaptureMouse();e.Handled=held;
+        };
+        Action release=delegate{held=false;slide.X=0;b.Opacity=1;C.Panel.SetZIndex(b,0);};
+        b.LostMouseCapture+=delegate{release();};
+        b.PreviewMouseMove+=delegate(object sender,System.Windows.Input.MouseEventArgs e){
+            if(!held)return;
+            double dx=e.GetPosition(devices).X-start.X;
+            if(Math.Abs(dx)<4&&slide.X==0)return;
+            slide.X=seat*Math.Max(0,Math.Min(seat*dx,devices.ActualWidth-b.ActualWidth));
+            b.Opacity=.86;C.Panel.SetZIndex(b,5);
+        };
+        b.PreviewMouseLeftButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(!held)return;
+            Point end=e.GetPosition(devices);
+            bool click=Math.Abs(end.X-start.X)<5&&Math.Abs(end.Y-start.Y)<5;
+            bool crossed=seat*(end.X-devices.ActualWidth*.5)>0;
+            release();b.ReleaseMouseCapture();e.Handled=true;
+            if(click)ArrangeScreens(seat,false);else if(crossed)ArrangeScreens(-shownSeat,false);
+        };
+        b.Click+=delegate{ArrangeScreens(seat,false);};
+        return b;
+    }
+    void RememberOrder(int seat,bool automatic){
+        int value=automatic?0:seat==1?1:2;
+        if(value==model["seat"])return;
+        model.Set("seat",value);changed();
+    }
+    void ArrangeScreens(int seat,bool automatic){
+        if(seat==0)return;
+        bool paired=link!=null&&link.Paired;
+        if(seat!=shownSeat){
+            if(paired){
+                if(!link.SwapScreens()){Alert("兩台都更新到 v15 後，就能在連線中交換位置。");return;}
+            }else{
+                SetRole(seat);
+            }
+        }
+        RememberOrder(seat,automatic);UpdateCards();
+    }
+    void UpdateCards(){
+        bool paired=link!=null&&link.Paired;
+        shownSeat=paired?link.Seat:role;
+        bool movable=!paired||link.CanReorder;
+        swapScreens.IsEnabled=movable;
+        followLayout.Visibility=screens.Seat!=0?Visibility.Visible:Visibility.Collapsed;
+        followLayout.IsEnabled=movable;
+        layoutNote.Text=model["seat"]==0&&screens.Seat==shownSeat?"依 Mouse Without Borders 排列":"拖曳電腦卡片可交換位置";
+        if(paired&&!movable)layoutNote.Text="對方更新至 v15 後即可交換位置";
+        for(int s=1;s>=-1;s-=2){
+            var card=s==1?leftRole:rightRole;
+            bool here=s==shownSeat;
+            string label=here?screens.Here:screens.There;
+            string position=s==1?"左":"右";
+            string sub=here?"本機在"+position+"邊  ·  "+(s==1?"往右丟 →":"← 往左丟"):
+                (s==1?"左機":"右機")+(paired?"  ·  已配對":"  ·  另一台");
+            card.Background=Ink(here?"#18505A":"#192B41");
+            card.IsEnabled=movable;
+            NameControl(card,"本機在"+position+"邊",label+"　"+sub+"。可拖曳交換位置。");
+            DeviceCaption(card,label.Length>20?label.Substring(0,18)+"…":label,sub);
+        }
+        if(paired)instructions.Text=shownSeat==1?"從右邊丟出去，對方會從左邊接到球。":"從左邊丟回去，對方會從右邊接到球。";
     }
     static C.TextBox LinkInput(string name,int max){
         var box=new C.TextBox{FontFamily=new FontFamily("Consolas"),FontSize=13,
@@ -57,7 +165,7 @@ sealed partial class WeatherDesk {
         foreach(var item in SnowLink.Addresses()){
             var addr=item;
             var entry=new C.MenuItem{Header=addr.ToString()};
-            entry.Click+=delegate{local=addr;NetworkCaption();};
+            entry.Click+=delegate{local=addr;manualNetwork=true;NetworkCaption();};
             menu.Items.Add(entry);
         }
         if(menu.Items.Count==0){local=null;NetworkCaption();Alert("目前沒有可用的區網位址，請先連上 Wi-Fi 或有線網路。");return;}
@@ -72,25 +180,40 @@ sealed partial class WeatherDesk {
         NameControl(localPicker,"本機網路",label);
     }
     void BuildLink(){
-        linkPanel=new C.StackPanel{Margin=new Thickness(0,16,0,0)};
-        var cards=new C.Grid();
+        demoLayout=link==null||link.Running&&IPAddress.IsLoopback(link.BoundAddress);
+        screens=demoLayout?new ScreenOrder{Here="Snowfield",There="Alpine",Seat=1}:ScreenOrder.Load();
+        role=model["seat"]==0?(screens.Seat==0?1:screens.Seat):(model["seat"]==1?1:-1);
+        linkPanel=new C.StackPanel{Margin=new Thickness(0,9,0,0)};
+        var header=new C.DockPanel{Margin=new Thickness(0,0,0,8)};
+        swapScreens=Button("交換位置");swapScreens.Height=28;
+        swapScreens.Click+=delegate{ArrangeScreens(-shownSeat,false);};
+        DockIn(header,swapScreens,C.Dock.Right);
+        followLayout=Button("依 PowerToys 排列");followLayout.Height=28;followLayout.Margin=new Thickness(0,0,8,0);
+        followLayout.Click+=delegate{
+            if(!demoLayout)screens=ScreenOrder.Load();
+            if(screens.Seat==0){Alert("找不到兩台並排的電腦，可拖曳卡片手動排列。");return;}
+            ArrangeScreens(screens.Seat,true);
+        };
+        DockIn(header,followLayout,C.Dock.Right);
+        layoutNote=Text("",12,"#9FC0D5",false);header.Children.Add(layoutNote);
+        linkPanel.Children.Add(header);
+        var cards=devices=new C.Grid();
         cards.ColumnDefinitions.Add(new C.ColumnDefinition());
         cards.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(40)});
         cards.ColumnDefinitions.Add(new C.ColumnDefinition());
-        leftRole=RoleButton("本機在左邊","往右丟出  ·  建立配對");
-        rightRole=RoleButton("本機在右邊","往左丟回  ·  加入配對");
-        leftRole.Click+=delegate{SetRole(1);};rightRole.Click+=delegate{SetRole(-1);};
+        leftRole=DeviceCard(1);rightRole=DeviceCard(-1);
         var arrows=NavSymbol("M1 7 H19 L15 3 M19 13 H1 L5 17","#83D5D4",21);
         C.Grid.SetColumn(arrows,1);C.Grid.SetColumn(rightRole,2);
         cards.Children.Add(leftRole);cards.Children.Add(arrows);cards.Children.Add(rightRole);linkPanel.Children.Add(cards);
         instructions=Text("",12,"#A7BFD5",false);instructions.TextWrapping=TextWrapping.Wrap;
-        instructions.Margin=new Thickness(0,12,0,16);linkPanel.Children.Add(instructions);
+        instructions.Margin=new Thickness(0,9,0,11);linkPanel.Children.Add(instructions);
         localPicker=Button("本機網路");localPicker.Height=36;
         localPicker.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         localPicker.Click+=delegate{ChooseNetwork();};
         C.TextBlock networkLabel,peerLabel;
         Field("本機網路",localPicker,null,out networkLabel);
         codeField=LinkInput("配對碼",80);copyLink=Button("複製");
+        codeField.GotKeyboardFocus+=delegate{if(!codeField.IsReadOnly&&codeField.Text.Length>0)codeField.SelectAll();};
         codeField.GotKeyboardFocus+=delegate{if(codeField.IsReadOnly)codeField.SelectAll();};
         copyLink.Click+=delegate{
             if(link==null||link.Invitation==null)return;
@@ -127,11 +250,12 @@ sealed partial class WeatherDesk {
         counts=Text("",12,"#A6EDE3",false);strip.Children.Add(counts);linkPanel.Children.Add(strip);
         notice=Text("",12,"#99B2CB",false);notice.TextWrapping=TextWrapping.Wrap;
         notice.Margin=new Thickness(0,3,0,0);linkPanel.Children.Add(notice);
+        lastShot.TextWrapping=TextWrapping.Wrap;
         shotCard=new C.Border{CornerRadius=new CornerRadius(8),Padding=new Thickness(14,10,14,10),
             Margin=new Thickness(0,16,0,0),Background=Ink("#112F3C"),Child=lastShot};
         linkPanel.Children.Add(shotCard);
         // Reproducible documentation image with a reserved example address.
-        if(link==null||link.Running&&IPAddress.IsLoopback(link.BoundAddress)){
+        if(demoLayout){
             local=new LinkAddress{IP=IPAddress.Parse("192.0.2.12"),Label="Wi-Fi  ·  範例"};
             if(link!=null)role=link.Side;
         }
@@ -162,16 +286,14 @@ sealed partial class WeatherDesk {
     void LinkForm(){
         bool running=link!=null&&link.Running,paired=running&&link.Paired,left=role==1;
         wasPaired=paired;
-        leftRole.Background=Ink(left?"#18505A":"#192B41");rightRole.Background=Ink(left?"#192B41":"#18505A");
-        leftRole.IsEnabled=!running||(!paired&&!left);
-        rightRole.IsEnabled=!running||(!paired&&left);
+        UpdateCards();
         localPicker.IsEnabled=!running;
         localPicker.Opacity=running?.74:1;
-        instructions.Text=paired?(left?"從右邊丟出去，對方會從左邊接到球。":"從左邊丟回去，對方會從右邊接到球。"):
+        instructions.Text=paired?(shownSeat==1?"從右邊丟出去，對方會從左邊接到球。":"從左邊丟回去，對方會從右邊接到球。"):
             running&&left?RightInstructions:
             running?"等待左機回應。若選錯位置，可直接點上方另一邊重新配對。":
-            left?"兩台連上同一個區網。建立配對後，把完整配對碼交給右邊的電腦。":
-                 "左機先建立配對。在下方貼上或輸入整組配對碼，包含 IP 與斜線。";
+            left?"本機在左邊。按「建立配對」，把完整配對碼交給右機。":
+                 "本機在右邊。貼上左機產生的整組配對碼（含 IP 與斜線），按「加入配對」。";
         codeField.IsReadOnly=left||running;
         codeLabel.Text=paired?"對方 IP":"左機配對碼";
         if(paired)codeField.Text=link.Peer;
@@ -183,7 +305,7 @@ sealed partial class WeatherDesk {
         startLink.Background=Ink(running?"#482F3C":"#66DBD3");startLink.Foreground=Ink(running?"#FFD4D7":"#0B2734");
         Info(paired?"可先試丟一球。按住飛來的雪球，往回甩再放手就能回傳。":
              running?(left?"右機 IP 可留空。若兩台都建立了配對，請在右機改選「本機在右邊」。":"若一直等不到回應，請把上方本機 IP 填到左機的「右機 IP」。"):
-             "只在配對期間使用 UDP 48762。關閉面板會保留連線，結束程式後配對碼失效。");
+             "配對時先用 UDP，未連上會自動嘗試 TCP（連接埠 48762）。結束程式後配對碼失效。");
         RefreshLink(linkPaused);
     }
     void Alert(string msg){notice.Foreground=Ink("#FFBD9A");notice.Text=msg;}
@@ -204,10 +326,22 @@ sealed partial class WeatherDesk {
             if(aim){
                 ExtractPeerIP();
                 link.AimAt(peerField.Text);
+                if(String.IsNullOrWhiteSpace(peerField.Text)){Info("已清除指定的 IP，仍使用原本的配對碼。");return;}
                 Info(extractedAddress?"已指定右機。兩台共用左機配對碼，請勿在右機另建配對。":
                     "已指定右機，請確認右機輸入的是這台的完整配對碼。");return;
             }
-            if(link.Running){link.Dispose();SetRole(role);return;}
+            if(link.Running){
+                int nextSeat=link.Paired?link.Seat:role;
+                bool retry=role==-1&&!link.Paired;
+                string previous=retry?codeField.Text:"";
+                link.Dispose();SetRole(nextSeat);
+                if(retry){codeField.Text=previous;codeField.SelectAll();}
+                return;
+            }
+            if(role<0&&!manualNetwork){
+                local=SnowLink.ForInvitation(local,codeField.Text,SnowLink.Addresses());
+                NetworkCaption();
+            }
             if(local==null){Alert("請先選擇本機網路。");return;}
             if(role==1)link.Create(local.IP,"");else link.Join(local.IP,codeField.Text);
             LinkForm();
@@ -222,14 +356,17 @@ sealed partial class WeatherDesk {
         if(page!=5||linkPanel==null)return;
         bool running=link!=null&&link.Running,paired=running&&link.Paired;
         if(wasPaired!=paired){LinkForm();return;}
+        if(paired&&(shownSeat!=link.Seat||swapScreens.IsEnabled!=link.CanReorder))UpdateCards();
         bool armed=paired&&link.Route!=0&&!paused;
         linkStatus.Text=!running?"●   未連線":!paired?(paused?"●   等待配對 · 雪景暫停":"●   等待配對"):paused?"●   本機已暫停":
-            !link.PeerPlaying?"●   對方已暫停":"●   已連線";
+            !link.PeerPlaying?"●   對方已暫停":"●   已連線 · "+link.Transport;
         linkStatus.Foreground=Ink(armed?"#79E3CE":running?"#FFD69B":"#94B2CC");
         string numbers=running?String.Format("已送出 {0}    已接收 {1}",link.Sent,link.Received):"";
         if(running&&link.Unconfirmed>0)numbers+="    未確認 "+link.Unconfirmed;
         counts.Text=numbers;
-        shotCard.Visibility=paired?Visibility.Visible:Visibility.Collapsed;
+        string diagnosis=running?link.Diagnosis:null;
+        shotCard.Visibility=paired||diagnosis!=null?Visibility.Visible:Visibility.Collapsed;
+        if(diagnosis!=null)lastShot.Text=diagnosis;
         if(paired){
             var f=link.LastFlight;
             lastShot.Text=paused?"配對成功。請按左下角「繼續雪景」恢復收發。":
@@ -245,11 +382,13 @@ sealed partial class WeatherDesk {
     internal void VerifyLinkLayout(){
         if(linkPanel==null||role!=1||!codeField.IsReadOnly||trial.IsEnabled||reset.Visibility!=Visibility.Collapsed)
             throw new Exception("default position");
-        SetRole(-1);
+        ArrangeScreens(-1,false);
         if(codeField.IsReadOnly||peerRow.Visibility!=Visibility.Collapsed||trial.IsEnabled)
             throw new Exception("right join controls");
         Snapshot(5,"join14.png");SelectPage(0);SelectPage(5);
-        if(role!=-1||codeField.IsReadOnly)throw new Exception("join page focus");
+        if(role!=-1||codeField.IsReadOnly||model["seat"]!=2||shownSeat!=-1)throw new Exception("join page focus");
+        ArrangeScreens(screens.Seat,true);
+        if(role!=1||model["seat"]!=0||shownSeat!=1)throw new Exception("follow local arrangement");
         Console.WriteLine("PASS control center left/right forms, disabled trial before pairing and navigation");
     }
     internal void VerifyPairedPanel(){
@@ -257,6 +396,13 @@ sealed partial class WeatherDesk {
         if(!trial.IsEnabled||!wasPaired||copyLink.IsVisible||codeField.Text!=link.Peer||
            lastShot.Text.IndexOf("17.2",StringComparison.Ordinal)<0&&lastShot.Text.IndexOf("17,2",StringComparison.Ordinal)<0)
             throw new Exception("paired control center");
+        string original=link.Invitation;
+        ArrangeScreens(-1,false);
+        if(!link.Paired||shownSeat!=-1||link.Invitation!=original||link.Seat!=-1||model["seat"]!=2)
+            throw new Exception("live card rearrangement");
+        ArrangeScreens(1,false);
+        if(!link.Paired||shownSeat!=1||link.Invitation!=original||link.Seat!=1)
+            throw new Exception("live restore order");
         RefreshLink(true);
         if(trial.IsEnabled||!lastShot.Text.Contains("繼續雪景"))throw new Exception("paused pairing hint");
     }

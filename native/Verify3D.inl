@@ -169,7 +169,53 @@ static void mechanics(){
     expect(!heat.s.balls&&heat.s.thawed==heat.s.added,"held sun");
     puts("PASS 3D solar melt and release into water");
 }
+static void verifyBands(){
+    Sim v(420,212,54,5);
+    v.lattice({0,192,0},{420,20,54},false);
+    for(int i=0;i<int(v.g.size());i++){
+        v.g[i].water=i%3!=0;
+        v.g[i].dead=i%57==0;
+    }
+    for(int pass=0;pass<2;pass++){
+        v.neighbors();
+        vector<uint64_t> got,expected;
+        auto key=[](int i,int j){return (uint64_t(min(i,j))<<32)|max(i,j);};
+        for(auto& band:v.bands){
+            for(auto* pairs:{&band.dry,&band.wet})for(auto pair:*pairs){
+                bool wet=v.g[pair.i].water&&v.g[pair.j].water;
+                expect(wet==(pairs==&band.wet),"pair phase");
+                got.push_back(key(pair.i,pair.j));
+            }
+        }
+        for(int i=0;i<int(v.g.size());i++)if(!v.g[i].dead)
+          for(int j=0;j<i;j++)if(!v.g[j].dead){
+            auto& p=v.g[i];auto& q=v.g[j];
+            if(norm2(p.x-q.x)<(p.water&&q.water?v.h2:2.04f*v.d*v.d))
+                expected.push_back(key(i,j));
+          }
+        sort(got.begin(),got.end());sort(expected.begin(),expected.end());
+        expect(got==expected&&v.pairCount==got.size(),"missing or duplicate neighbours");
+        for(auto& p:v.g){p.x.y-=48.f;p.x.x=min(v.W,p.x.x+v.signedRand()*3);}
+    }
+    puts("PASS parallel bands exactly match brute force before and after moving mixed particles");
+    Frame f=init();f.spacing=7;f.depth=36;f.fast=1;f.loops=2;f.dt=.03f;f.settle=1;
+    Sim normal(800,430,36,7);
+    Ledge shelf{20,708,202,0,36,20,688,1};
+    vector<uint32_t> image(640*344);
+    for(int i=0;i<215;i++)normal.run(f,&shelf,1);
+    int before=normal.s.live;
+    f.settle=0;
+    for(int i=0;i<35;i++){
+        f.x=102+9.f*i;f.y=198;
+        normal.run(f,&shelf,1);audit(normal);
+        normal.render(image.data(),640,344);
+    }
+    expect(normal.s.live==before&&normal.s.balls==1&&normal.b[0].x.x>285,"smooth mode swipe and mass");
+    expect(!normal.covered.empty(),"smooth image");
+    puts("PASS smooth 3D desktop roll, 80 percent raster and mass conservation");
+}
 int main(){
+    verifyBands();
     crossScreens();
     desktopStrokes();
     mechanics();

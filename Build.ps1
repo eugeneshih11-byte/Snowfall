@@ -11,7 +11,7 @@ try {
     if((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne '56F511BAADEF2C521D7DE983418813B075B3C2194825C7E17C06B59F267F2A78'){
         throw 'Aether.Physics2D 2.2.0 does not match the selected net40 build.'
     }
-    & "$fx\csc.exe" /nologo /platform:x64 /optimize+ /win32icon:src\Snowfall.ico /main:Boot /r:vendor\Aether.Physics2D.dll /resource:vendor\Aether.Physics2D.dll,Aether.Physics2D.dll /target:winexe /out:dist\Snowfall.exe /lib:"$fx\WPF" /r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll,PresentationFramework.dll,PresentationCore.dll,System.Xaml.dll,System.Windows.Forms.dll,System.Drawing.dll src\Snowfall.cs src\SnowLink.cs src\LinkDesk.cs src\LinkChecks.cs
+    & "$fx\csc.exe" /nologo /platform:x64 /optimize+ /win32icon:src\Snowfall.ico /main:Boot /r:vendor\Aether.Physics2D.dll /resource:vendor\Aether.Physics2D.dll,Aether.Physics2D.dll /target:winexe /out:dist\Snowfall.exe /lib:"$fx\WPF" /r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll,PresentationFramework.dll,PresentationCore.dll,System.Xaml.dll,System.Windows.Forms.dll,System.Drawing.dll src\Snowfall.cs src\SnowLink.cs src\LinkTcp.cs src\LinkDesk.cs src\LinkChecks.cs
     if($LASTEXITCODE){throw 'Desktop build failed'}
     Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt -Destination $out.FullName -Force
     if($Test){

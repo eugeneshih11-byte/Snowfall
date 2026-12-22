@@ -98,6 +98,8 @@ partial class Drift {
         }
     }
     static void VerifyLinks(){
+        CheckScreenOrder();
+        CheckFallback();
         RequireLink(!SnowLink.LocalNetwork(IPAddress.Any)&&!SnowLink.LocalNetwork(IPAddress.Loopback)&&
                     !SnowLink.LocalNetwork(IPAddress.Parse("203.0.113.4")),"address policy");
         using(var a=new SnowLink())using(var b=new SnowLink()){
@@ -105,6 +107,7 @@ partial class Drift {
             b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
             for(int i=0;i<12;i++){b.Pump(true);a.Pump(true);Thread.Sleep(3);}
             RequireLink(!a.Paired&&!b.Paired&&a.Route==0&&a.Peer=="","wrong key");
+            RequireLink(a.Diagnosis!=null&&a.Diagnosis.Contains("配對碼不同"),"wrong key diagnosis");
             var waiting=new WeatherDesk(new Tuning(),delegate{},delegate(string name){},a);
             try{waiting.VerifyWaitingPanel();}finally{waiting.Close();}
             PairLocal(a,b);
@@ -135,6 +138,86 @@ partial class Drift {
         Console.WriteLine("PASS link authentication, direction, validation, retries, pause, resume and disconnect");
         CheckScenes(false,false);CheckScenes(true,true);CheckScenes(true,false);CheckScenes(false,true);
         VerifyPeerProcess();
+    }
+    static void CheckScreenOrder(){
+        string json="{\"MachineMatrixString\":[\"Winter-A\",\"Snow_B\",\"\",\"\"],\"MatrixOneRow\":{\"value\":true}}";
+        RequireLink(ScreenOrder.Parse(json,"WINTER-A").Seat==1&&ScreenOrder.Parse(json,"snow_b").Seat==-1&&
+                    ScreenOrder.Parse(json,"NoMatch").Seat==0&&ScreenOrder.Parse(json.Replace("true","false"),"Snow_B").Seat==0,
+                    "Mouse Without Borders layout");
+        var n1=new LinkAddress{IP=IPAddress.Parse("10.44.0.55"),Mask=IPAddress.Parse("255.255.255.0")};
+        var n2=new LinkAddress{IP=IPAddress.Parse("10.33.1.49"),Mask=n1.Mask};
+        var list=new System.Collections.Generic.List<LinkAddress>{n1,n2};
+        RequireLink(SnowLink.ForInvitation(n1,"10.33.1.50/AAAA",list)==n2,"matching subnet");
+        bool self=false;
+        try{SnowLink.ForInvitation(n1,"10.44.0.55/AAAA",list);}catch(ArgumentException){self=true;}
+        RequireLink(self,"self invitation");
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
+            b.Start(IPAddress.Loopback,IPAddress.Loopback,1,SnowLink.NewKey(),0,a.BoundPort,true);
+            for(int i=0;i<10;i++){b.Pump(true);a.Pump(true);Thread.Sleep(2);}
+            RequireLink(!a.Paired&&a.Route==0&&a.Diagnosis!=null&&a.Diagnosis.Contains("相同位置"),"same side warning");
+        }
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            PairLocal(a,b);
+            RequireLink(a.Transport=="UDP"&&b.Transport=="UDP"&&a.CanReorder&&b.CanReorder,"default UDP");
+            int savedA=0,savedB=0;
+            a.OnRemoteReorder=delegate(int seat){savedA=seat;};
+            b.OnRemoteReorder=delegate(int seat){savedB=seat;};
+            int original=a.Route;
+            RequireLink(b.SwapScreens(),"swap from right");
+            for(int i=0;i<15;i++){b.Pump(true);a.Pump(true);Thread.Sleep(1);}
+            RequireLink(a.Route<0&&b.Route>0&&a.Seat==-1&&b.Seat==1&&savedA==-1,"new edges");
+            var f=new Flight{r=17,y=.35f,z=.41f,vx=-625,vy=-145,spin=8};
+            RequireLink(!a.Depart(f,original)&&a.Depart(f,a.Route),"new edge direction");
+            var got=ReceiveShot(a,b);
+            RequireLink(got.vx==f.vx&&got.r==f.r&&a.Sent==1&&b.Received==1,"reordered pass");
+            RequireLink(a.SwapScreens(),"swap from left");
+            for(int i=0;i<12;i++){a.Pump(true);b.Pump(true);Thread.Sleep(1);}
+            RequireLink(a.Route>0&&b.Route<0&&a.Route!=original&&a.Paired&&b.Paired&&savedB==-1,"swap back");
+        }
+        Console.WriteLine("PASS layout import, subnet selection, live screen swap, direction, return and stale route rejection");
+    }
+    static void CheckFallback(){
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            string key=SnowLink.NewKey();
+            a.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,a.BoundPort,true);
+            a.TestStreamOnly();b.TestStreamOnly();
+            var watch=Stopwatch.StartNew();
+            while((a.Route==0||b.Route==0)&&watch.ElapsedMilliseconds<4500){
+                b.Pump(true);a.Pump(true);Thread.Sleep(2);
+            }
+            RequireLink(a.Transport=="TCP"&&b.Transport=="TCP"&&a.Route>0&&b.Route<0,"TCP handshake");
+            for(int i=0;i<2;i++){
+                var sender=i==0?a:b;var receiver=i==0?b:a;
+                var f=new Flight{r=17,y=.35f,z=.41f,vx=i==0?620:-625,vy=-145,spin=8};
+                RequireLink(sender.Depart(f,sender.Route),"TCP throw");
+                var got=ReceiveShot(sender,receiver);
+                for(int j=0;j<10;j++){a.Pump(true);b.Pump(true);Thread.Sleep(2);}
+                RequireLink(got.vx==f.vx&&got.r==f.r&&sender.Sent==1&&receiver.Received==1,"TCP arrival");
+            }
+            b.Dispose();
+            for(int j=0;j<20;j++){a.Pump(true);Thread.Sleep(2);}
+            RequireLink(!a.Paired&&a.Route==0,"TCP disconnect");
+            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,a.BoundPort,true);
+            b.TestStreamOnly();watch.Restart();
+            while((a.Route==0||b.Route==0)&&watch.ElapsedMilliseconds<3500){
+                b.Pump(true);a.Pump(true);Thread.Sleep(2);
+            }
+            RequireLink(a.Transport=="TCP"&&b.Transport=="TCP"&&a.Route>0&&b.Route<0,"TCP reconnect");
+        }
+        using(var a=new SnowLink())using(var b=new SnowLink()){
+            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
+            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
+            a.TestStreamOnly();b.TestStreamOnly();
+            var watch=Stopwatch.StartNew();
+            while(a.Diagnosis==null&&watch.ElapsedMilliseconds<2500){
+                b.Pump(true);a.Pump(true);Thread.Sleep(2);
+            }
+            RequireLink(!a.Paired&&!b.Paired&&a.Route==0&&b.Route==0&&a.Diagnosis!=null&&a.Diagnosis.Contains("配對碼不同"),
+                 "TCP wrong code rejection");
+        }
+        Console.WriteLine("PASS authenticated TCP fallback without UDP, bidirectional receipt, disconnect, reconnect and wrong key");
     }
     // The test peer is restricted to the same machine. Its ephemeral key
     // comes from a redirected pipe, never an argument or a settings file.

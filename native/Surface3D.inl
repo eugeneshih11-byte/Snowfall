@@ -6,6 +6,8 @@
     // Splatting records each covered pixel once. Empty desktop regions never
     // need a filter pass. Water can also cover an already shaded snow pixel.
     vector<int> covered,wet;
+    vector<uint32_t> backdrop;
+    int backdropWidth=0;
     int iw=0,ih=0;
     F cs=1,sn=0,ct=1,st=0,scale=1;
     static uint32_t color(F r,F green,F blue,F alpha=1){
@@ -33,23 +35,32 @@
         }
     }
     void box(uint32_t* out){
-        for(int y=0;y<ih;y++)for(int x=0;x<iw;x++){
-            F f=max(0.f,1-sq((x-.46f*iw)/(.71f*iw))-sq((y-.54f*ih)/(.73f*ih)));
-            out[x+y*iw]=color(9+9*f,16+21*f,30+26*f);
+        if(backdropWidth!=iw||backdrop.size()!=size_t(ih)*iw){
+            backdropWidth=iw;backdrop.resize(size_t(ih)*iw);
+            for(int y=0;y<ih;y++)for(int x=0;x<iw;x++){
+                F f=max(0.f,1-sq((x-.46f*iw)/(.71f*iw))-sq((y-.54f*ih)/(.73f*ih)));
+                backdrop[x+y*iw]=color(9+9*f,16+21*f,30+26*f);
+            }
         }
+        memcpy(out,backdrop.data(),backdrop.size()*sizeof(uint32_t));
         // Analytic ray / floor intersection and soft contact shadows.
-        for(int y=0;y<ih;y++)for(int x=0;x<iw;x++){
+        F halfZ=.5f*(fabsf(sn)*W+fabsf(cs)*D);
+        F floorY=ih*.5f+scale*ct*H*.26f,rise=scale*max(.04f,st)*halfZ;
+        int top=max(0,int(floorY-rise)-1),end=min(ih,int(floorY+rise)+2);
+        jobs.run(max(0,(end-top+7)/8),iw*(end-top)>46000,[&](int block){
+          for(int y=top+8*block;y<min(end,top+8*block+8);y++)for(int x=0;x<iw;x++){
             F vx=(x-iw*.5f)/scale,vy=(y-ih*.5f)/scale;
             F vz=(vy-ct*H*.26f)/max(.04f,st);
             F col=vx*cs-vz*sn+W*.5f,z=vx*sn+vz*cs+D*.5f;
             if(col<0||col>W||z<0||z>D)continue;
             F band=(1-z/D)*.42f+.43f;
-            F spec=a.sun*expf(-sq((col-a.sx)/65)-sq((z-D*.3f)/65));
+            F spec=a.sun>0?a.sun*expf(-sq((col-a.sx)/65)-sq((z-D*.3f)/65)):0;
             F edge=sat(.12f*min(min(col,W-col),min(z,D-z)));
             F shadow=a.mode==1?expf(-sq((col-W*.555f)/30)-sq((z-D*.52f)/24)):0;
             F val=band*(.83f+.17f*edge)*(1-.68f*shadow);
             out[x+y*iw]=color(15+23*val+33*spec,26+46*val+21*spec,38+52*val+9*spec);
-        }
+          }
+        });
         uint32_t gridInk=color(42,75,94);
         for(int i=1;i<15;i++)line(out,V(W*i/15,H,0),V(W*i/15,H,D),gridInk);
         for(int i=1;i<5;i++)line(out,V(0,H,D*i/5),V(W,H,D*i/5),gridInk);
@@ -75,13 +86,17 @@
         r=max(.7f,r*scale);
         int x0=max(0,int(c.x-r)),x1=min(iw-1,int(c.x+r));
         int y0=max(0,int(c.y-r)),y1=min(ih-1,int(c.y+r));
-        for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
-            F px=x+.5f-c.x,py=y+.5f-c.y;
-            F z2=sq(r)-sq(px)-sq(py);
+        for(int y=y0;y<=y1;y++){
+          F py=y+.5f-c.y,rr=sq(r)-sq(py);
+          if(rr<0)continue;
+          for(int x=x0;x<=x1;x++){
+            F px=x+.5f-c.x;
+            F z2=rr-sq(px);
             if(z2<0)continue;
-            F z=sqrtf(z2),depth=c.z+z;
             int index=x+y*iw;
             auto& p=pixels[index];
+            if(p.ice>=c.z+r)continue;
+            F z=sqrtf(z2),depth=c.z+z;
             if(kind==1){
                 if(depth<=p.ice)continue;
                 if(p.water<=-1e5f){
@@ -100,15 +115,20 @@
                     p.shade+=.07f*sinf(u*8+v*5)+.035f*cosf(v*19+u*14)-.115f*expf(-sq((patch+.19f)*9));
                 }
             }
+          }
         }
     }
-    void smooth(bool liquid,int pass){
+    template<bool liquid> void smooth(int pass){
         F cutoff=scale*d*(liquid?1.7f:1.72f);
+        F inverse=1/cutoff;
         const auto& active=liquid?wet:covered;
+        const int count=int(active.size());
         for(int k=0;k<pass;k++){
             int jump=a.mode?(k<2?1:2):1;
             int stride=(k%2==0?1:iw)*jump;
-            for(int i:active){
+            jobs.run((count+2047)/2048,count>15500,[&](int block){
+              for(int slot=block*2048;slot<min(count,block*2048+2048);slot++){
+                int i=active[slot];
                 auto& p=pixels[i];F base=liquid?p.water:p.ice;
                 int x=i%iw,y=i/iw;
                 if(y<2*jump||y>=ih-2*jump||x<2*jump||x>=iw-2*jump){filtered[i]=base;continue;}
@@ -116,11 +136,12 @@
                 for(int j=-2;j<=2;j++)if(j){
                     Pixel& q=pixels[i+stride*j];
                     F z=liquid?q.water:q.ice;
-                    F f=sat(1-sq((z-base)/cutoff))*(abs(j)==1?1.f:.55f);
+                    F f=max(0.f,1-sq((z-base)*inverse))*(abs(j)==1?1.f:.55f);
                     sum+=f*z;wt+=f;
                 }
                 filtered[i]=sum/wt;
-            }
+              }
+            });
             for(int i:active){
                 F& base=liquid?pixels[i].water:pixels[i].ice;
                 base=filtered[i];
@@ -159,15 +180,18 @@
             F shade=.94f+grain-.092f*p.T-.054f*p.pack;
             splat(p.x,d*(p.age<.16f||norm2(p.v)>sq(98.f)?.49f:.865f),0,shade);
         }
-        smooth(false,a.mode?8:4);
+        smooth<false>(a.fast?(a.mode?4:2):(a.mode?8:4));
         bool hasWater=false;
         for(auto& p:g)if(p.water){
             F r=wd*(norm2(p.v)>sq(186.f)?.56f*sqrtf(a.dropSize):.98f);
             splat(p.x,r,1,1);hasWater=true;
         }
-        if(hasWater)smooth(true,a.mode?8:4);
+        if(hasWater)smooth<true>(a.fast?(a.mode?4:2):(a.mode?8:4));
         V lightDir(-.39f,-.78f,.487f);
-        for(int k:covered){
+        const int count=int(covered.size());
+        jobs.run((count+1023)/1024,count>7500,[&](int block){
+          for(int slot=block*1024;slot<min(count,block*1024+1024);slot++){
+            int k=covered[slot];
             int x=k%iw,y=k/iw;
             if(x==0||x>=iw-1||y==0||y>=ih-1)continue;
             auto& p=pixels[k];
@@ -176,7 +200,7 @@
             if(p.ice>-1e5f){
                 V n=normal(k,false,p.ice);
                 F lambert=sat(dot(n,lightDir)*.63f+.48f);
-                F gloss=powf(sat(dot(n,V(-.20f,-.45f,.87f))),18);
+                F gloss=sq(cube(cube(sat(dot(n,V(-.20f,-.45f,.87f))))));
                 F value=p.shade*(.75f+.305f*lambert)+.038f*gloss+.043f*noise;
                 F warm=a.sun*sat(1-fabsf(x/scale-a.sx)/135);
                 if(p.kind==3)base=color(12+72*lambert,25+78*lambert,38+85*lambert);
@@ -184,10 +208,10 @@
             }
             if(p.water>p.ice&&a.alpha>0){
                 V n=normal(k,true,p.water);
-                F sheen=powf(1-sat(n.z),3);
+                F sheen=cube(1-sat(n.z));
                 F thickness=1-expf(-p.thickness/(d*scale*3.1f));
-                F highlight=powf(sat(-.34f*n.x-.46f*n.y+.82f*n.z),48);
-                F glow=powf(sat(.29f*n.x-.57f*n.y+.77f*n.z),16);
+                F highlight=cube(sq(sq(sq(sq(sat(-.34f*n.x-.46f*n.y+.82f*n.z))))));
+                F glow=sq(sq(sq(sq(sat(.29f*n.x-.57f*n.y+.77f*n.z)))));
                 F rim=sat(.08f-.8f*n.y);
                 F lit=.19f+.58f*rim+.57f*sheen+.91f*highlight+.48f*glow;
                 F warm=a.sun*sat(1-fabsf(x/scale-a.sx)/95);
@@ -202,5 +226,6 @@
                 base=chan(255,24)|chan(red,16)|chan(green,8)|chan(blue,0);
             }
             out[k]=base;
-        }
+          }
+        });
     }

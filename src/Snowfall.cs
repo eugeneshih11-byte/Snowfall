@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("14.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("14.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("15.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("15.0.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -2183,6 +2183,9 @@ class Snow : Window {
         Title="Snowfall";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         AllowsTransparency=true;Background=Brushes.Transparent;ShowActivated=false;Focusable=false;ShowInTaskbar=false;Topmost=true;
         ResizeArea();
+        network.OnRemoteReorder=delegate(int seat){
+            settings.Set("seat",seat==1?1:2);saveAt=watch.Elapsed.TotalSeconds+.32;
+        };
         SourceInitialized+=delegate{
             var hwnd=new WindowInteropHelper(this).Handle;
             SetWindowLong(hwnd,-20,GetWindowLong(hwnd,-20)|0x080800A0);
@@ -2449,11 +2452,13 @@ sealed class Tuning {
         new Option(3,"throw","拋擲力道","調整放開滑鼠時的初速度",25,180,5,100,"%"),
         new Option(3,"merge","大小雪球融合","大球緩慢碰到小球時吸收小球",0,1,1,1,"switch"),
         new Option(4,"volume","3D 模擬","關閉會回到 2D 並關閉試驗場，兩種模式的積雪分開計算",0,1,1,0,"switch"),
+        new Option(4,"smooth3","流暢優先","使用 7 px 雪粒、36 px 桌面景深和 2 次求解。關閉恢復下方設定。切換會重新積雪",0,1,1,1,"switch"),
         new Option(4,"spacing","雪粒間距","間距越小，粒子越細。改動會重建場景",3,7,1,5," px"),
         new Option(4,"tank","桌面景深","前後方向的空間。改動會重建場景",36,108,6,54," px"),
         new Option(4,"loops","求解次數","每次物理更新中校正水壓與接觸的次數",2,8,1,3," 次"),
         new Option(4,"stick","雪粒黏結力","增強相鄰雪粒結團的傾向",0,240,5,100,"%"),
-        new Option(4,"viscosity","水的黏滯度","調高會減弱粒子之間的相對運動",10,250,5,100,"%")
+        new Option(4,"viscosity","水的黏滯度","調高會減弱粒子之間的相對運動",10,250,5,100,"%"),
+        new Option(6,"seat","螢幕位置","自動、左邊或右邊",0,2,1,0,"")
     };
     readonly Dictionary<string,int> values=new Dictionary<string,int>();
     public int this[string key]{get{return values[key];}}
@@ -2975,7 +2980,7 @@ sealed partial class WeatherDesk : Window {
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
         brand.Children.Add(word);brand.Children.Add(Text("控制中心",13,"#93ACC4",false));
-        var build=Text("v14.0.1",11,"#82C9D1",true);
+        var build=Text("v15",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
@@ -3052,6 +3057,9 @@ sealed partial class WeatherDesk : Window {
         panel.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         panel.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new GridLength(96)});
         var desc=new C.StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,6,16,6)};
+        if(model.Is("smooth3")&&(option.key=="spacing"||option.key=="tank"||option.key=="loops")){
+            panel.IsEnabled=false;panel.Opacity=.52;
+        }
         desc.Children.Add(Text(option.title,14,"#E9F2FA",true));
         var desc2=Text(option.hint,12,"#96ADC4",false);desc2.Margin=new Thickness(0,4,0,0);
         desc2.TextWrapping=TextWrapping.Wrap;desc.Children.Add(desc2);panel.Children.Add(desc);
@@ -3063,13 +3071,17 @@ sealed partial class WeatherDesk : Window {
             if(option.key=="volume"){
                 pageSwitch=box;
                 box.Click+=delegate{SetMode(box.IsChecked==true);};
-            }else box.Click+=delegate{model.Set(option.key,box.IsChecked==true?1:0);changed();};
+            }else box.Click+=delegate{
+                model.Set(option.key,box.IsChecked==true?1:0);changed();
+                if(option.key=="smooth3")RefreshPage();
+            };
             C.Grid.SetColumn(box,2);panel.Children.Add(box);
         }else{
             var slider=new C.Slider{Minimum=option.min,Maximum=option.max,TickFrequency=option.step,SmallChange=option.step,
                 LargeChange=option.step*5,IsMoveToPointEnabled=true,IsSnapToTickEnabled=true,
                 Value=model[option.key],VerticalAlignment=VerticalAlignment.Center};
-            var amount=Text(model[option.key]+option.unit,13,"#8FE4E2",true);
+            if(!panel.IsEnabled)slider.Value=option.key=="spacing"?7:option.key=="tank"?36:2;
+            var amount=Text(slider.Value+option.unit,13,"#8FE4E2",true);
             amount.FontFamily=new FontFamily("Segoe UI, Microsoft JhengHei UI");amount.HorizontalAlignment=HorizontalAlignment.Center;
             var display=new C.Border{Background=Ink("#183444"),CornerRadius=new CornerRadius(6),Child=amount,Height=29,Width=79,
                 HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,2,0)};
@@ -3362,7 +3374,7 @@ sealed class Volume3 : IDisposable {
         public float dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
         public float sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
         public float x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-        public int loops,grab,merge,mode,reset,drains,gate;
+        public int loops,grab,merge,mode,reset,drains,gate,fast;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Ledge {
@@ -3395,12 +3407,13 @@ sealed class Volume3 : IDisposable {
         if(stamp!=snow_abi()||Size(typeof(Flight))!=snow_flight_size())throw new InvalidOperationException("SnowVolume.dll ABI");
     }
     public static Frame Settings(Tuning o){
+        bool fast=o.Is("smooth3");
         return new Frame{gravity=(float)o.Scale("gravity"),settle=(float)o.Scale("settle"),
-            depth=o["tank"],spacing=o["spacing"],cohesion=(float)o.Scale("stick"),viscosity=(float)o.Scale("viscosity"),
+            depth=fast?36:o["tank"],spacing=fast?7:o["spacing"],cohesion=(float)o.Scale("stick"),viscosity=(float)o.Scale("viscosity"),
             flow=o["flow"],heat=(float)o.Scale("heat"),melt=(float)o.Scale("thaw"),alpha=(float)o.Scale("alpha"),
             wind=(float)o.Scale("wind"),limit=o["height"],friction=(float)o.Scale("friction"),strength=(float)o.Scale("strength"),
             throwGain=(float)o.Scale("throw"),maxRadius=o["maxRadius"],x=-999,y=-999,flakes=o["flakes"],
-            speed=(float)o.Scale("fall"),dropSize=(float)o.Scale("drops"),loops=o["loops"],merge=o["merge"],drains=1};
+            speed=(float)o.Scale("fall"),dropSize=(float)o.Scale("drops"),loops=fast?2:o["loops"],merge=o["merge"],drains=1,fast=fast?1:0};
     }
     readonly float w,h;
     readonly int width,height;
@@ -3412,7 +3425,12 @@ sealed class Volume3 : IDisposable {
     bool stopped,waiting,ready;
     Frame input;
     Ledge[] pending;
-    int[] buffer;
+    int[] buffer,display;
+    int produced;
+    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+    long rateStart;
+    public int FrameRate {get;private set;}
+    public readonly bool Reduced;
     Sphere[] bodies=new Sphere[0];
     Stats info;
     public string Error {get;private set;}
@@ -3424,12 +3442,15 @@ sealed class Volume3 : IDisposable {
     internal void Enter(Flight shot){
         lock(sync){if(!stopped&&incoming.Count<32)incoming.Enqueue(shot);}
     }
-    public Volume3(double logicalWidth,double logicalHeight,int pixelsX,int pixelsY,SnowLink connection=null){
+    public Volume3(double logicalWidth,double logicalHeight,int pixelsX,int pixelsY,SnowLink connection=null,bool reduced=false){
         link=connection;
-        w=(float)logicalWidth;h=(float)logicalHeight;width=pixelsX;height=pixelsY;
+        Reduced=reduced;
+        w=(float)logicalWidth;h=(float)logicalHeight;
+        width=reduced?(int)Math.Ceiling(pixelsX*.8):pixelsX;
+        height=reduced?(int)Math.Ceiling(pixelsY*.8):pixelsY;
         Balls=new Sphere[0];
         Image=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
-        buffer=new int[width*height];
+        buffer=new int[width*height];display=new int[width*height];
         worker=new Thread(Run){IsBackground=true,Name="Snowfall 3D",Priority=ThreadPriority.BelowNormal};
         worker.Start();
     }
@@ -3461,14 +3482,17 @@ sealed class Volume3 : IDisposable {
                 }
                 for(int j=0;j<received;j++)
                     if(snow_enter(scene,ref arrivals[j])!=1)throw new InvalidOperationException("incoming sphere");
-                // Retain bends and grab/release transitions when rendering falls
-                // behind. The batch still costs at most six physics substeps.
+                // Preserve transitions but don't spend an entire slow frame
+                // simulating a backlog of stale pointer samples.
+                float budget=f.fast!=0&&segments>1?.03f:.06f;
+                float elapsed=0;for(int i=0;i<segments;i++)elapsed+=samples[i].dt;
+                float ratio=elapsed>budget?budget/elapsed:1;
                 Stats stats=new Stats();int count=0;
                 for(int i=0;i<segments;i++){
                     lock(sync){if(stopped)return;}
                     int route=link==null?0:link.Route;
                     samples[i].gate=Math.Sign(route);
-                    samples[i].dt=Math.Min(.06f/segments,samples[i].dt);
+                    samples[i].dt*=ratio;
                     count=snow_run(scene,ref samples[i],strips,strips.Length,faces,faces.Length,out stats);
                     if(count<0||stats.live+stats.west+stats.east+stats.exported!=stats.added||float.IsNaN(stats.energy))
                         throw new InvalidOperationException("volume state");
@@ -3483,7 +3507,7 @@ sealed class Volume3 : IDisposable {
                 }
                 lock(sync){if(stopped)break;}
                 if(snow_pixels(scene,pixels,width,height)!=1)throw new InvalidOperationException("volume image");
-                var snapshot=new Sphere[count];Array.Copy(faces,snapshot,count);
+                var snapshot=count==0?EmptyBodies:new Sphere[count];Array.Copy(faces,snapshot,count);
                 lock(sync){
                     if(stopped)break;
                     var swap=buffer;buffer=pixels;pixels=swap;
@@ -3493,6 +3517,7 @@ sealed class Volume3 : IDisposable {
         }catch(Exception e){lock(sync){Error=e.Message;stopped=true;}}
         finally{if(scene!=IntPtr.Zero)snow_destroy(scene);signal.Dispose();}
     }
+    static readonly Sphere[] EmptyBodies=new Sphere[0];
     public bool Update(Frame f,Ledge[] strips){
         lock(sync){
             if(stopped)return false;
@@ -3502,27 +3527,36 @@ sealed class Volume3 : IDisposable {
                                     input.dragX!=f.dragX||input.dragY!=f.dragY)){
                     if(motion.Count>=MaxStroke-1)motion.RemoveAt(1);
                     motion.Add(input);
-                }else f.dt=Math.Min(.06f,f.dt+input.dt);
+                }else f.dt=Math.Min(f.fast!=0?.03f:.06f,f.dt+input.dt);
                 if((f.reset&1)==0)f.reset|=input.reset;
             }
             input=f;pending=strips;waiting=true;signal.Set();
-            return Receive();
         }
+        return Receive();
     }
     public bool Receive(){
         lock(sync){
             if(!ready)return false;
             ready=false;Last=info;Balls=bodies;
-            Image.WritePixels(new Int32Rect(0,0,width,height),buffer,width*4,0);
-            return true;
+            var swap=display;display=buffer;buffer=swap;
         }
+        // The UI alone owns this third buffer. Never hold the queue lock
+        // across a WPF upload, which may wait for the compositor.
+        Image.WritePixels(new Int32Rect(0,0,width,height),display,width*4,0);
+        produced++;long now=clock.ElapsedMilliseconds;
+        if(now-rateStart>=1000){FrameRate=(int)Math.Round(1000.0*produced/(now-rateStart));produced=0;rateStart=now;}
+        return true;
     }
     public void Dispose(){
         lock(sync){if(stopped)return;stopped=true;signal.Set();}
     }
     internal static void Verify(){
         Check();
-        var o=new Tuning();var f=Settings(o);
+        var o=new Tuning();
+        var quick=Settings(o);
+        if(quick.fast!=1||quick.spacing!=7||quick.depth!=36||quick.loops!=2)throw new Exception("smooth defaults");
+        o.Set("smooth3",0);var f=Settings(o);
+        if(f.fast!=0||f.spacing!=5||f.depth!=54||f.loops!=3)throw new Exception("quality restoration");
         var rails=new[]{new Ledge{x0=56,x1=362,y=205,z1=f.depth,baseX=56,span=306,key=31}};
         var flares=new Sphere[48];Stats info=new Stats();
         IntPtr cache=snow_create(416,280,f.depth,f.spacing);
@@ -3569,7 +3603,8 @@ partial class Drift {
     public string VolumeLabel {
         get{
             if(fluid==null)return volumeError?"3D 模組載入失敗，使用二維模式":"二維模式";
-            var s=fluid.Last;return string.Format("3D   雪粒 {0:N0}   水粒 {1:N0}   雪球 {2}",s.snow,s.water,s.balls);
+            var s=fluid.Last;return string.Format("{0}   {1} FPS   雪 {2:N0}   水 {3:N0}   球 {4}",
+                fluid.Reduced?"流暢":"自訂",fluid.FrameRate,s.snow,s.water,s.balls);
         }
     }
     bool volumeError;
@@ -3585,7 +3620,11 @@ partial class Drift {
         }
     }
     static void VerifyDesktop(){
+        VerifyDesktop(false);VerifyDesktop(true);
+    }
+    static void VerifyDesktop(bool fast){
         var config=new Tuning();
+        config.Set("smooth3",fast?1:0);
         if(config.Is("volume"))throw new Exception("unexpected 3D default");
         config.Set("volume",1);
         var desk=new Drift(640,404,config){Automatic=false};
@@ -3593,7 +3632,7 @@ partial class Drift {
             desk.Track(new Rect(90,270,460,93));
             desk.Windows(new List<Pane>{new Pane{id=(IntPtr)18,bounds=new Rect(75,126,485,100)}});
             for(int i=0;i<120;i++)TestVolumeFrame(desk,-100,-100);
-            if(desk.fluid==null||desk.fluid.Last.live<150||desk.fluid.Last.zmax-desk.fluid.Last.zmin<29)
+            if(desk.fluid==null||desk.fluid.Reduced!=fast||desk.fluid.Last.live<150||desk.fluid.Last.zmax-desk.fluid.Last.zmin<(fast?23:29))
                 throw new Exception("desktop particles");
             for(int i=0;i<25;i++)TestVolumeFrame(desk,130+10*i,122);
             if(desk.fluid.Balls.Length!=1||desk.fluid.Balls[0].x<320||desk.fluid.Balls[0].y>126)
@@ -3629,9 +3668,10 @@ partial class Drift {
     void SelectSolver(){
         if(!enableDesktop)return;
         if(!options.Is("volume")){CloseVolume();volumeError=false;return;}
+        if(fluid!=null&&fluid.Reduced!=options.Is("smooth3"))CloseVolume();
         if(fluid!=null||volumeError)return;
         if(held!=null)Release();
-        fluid=new Volume3(w,h,(int)Math.Ceiling(w),(int)Math.Ceiling(h),link);
+        fluid=new Volume3(w,h,(int)Math.Ceiling(w),(int)Math.Ceiling(h),link,options.Is("smooth3"));
     }
     void Strip3(Shelf surface,float depth){
         used3.Add(surface);int key;
@@ -3699,7 +3739,7 @@ sealed class VolumeLab : Window {
     readonly C.TextBlock title=new C.TextBlock{FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=ColorOf("#EDFAFF"),VerticalAlignment=VerticalAlignment.Center};
     readonly C.TextBlock status=new C.TextBlock{FontSize=13,Foreground=ColorOf("#A4C2DA"),VerticalAlignment=VerticalAlignment.Center};
     readonly DispatcherTimer tick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(28)};
-    readonly Volume3 sim=new Volume3(372,198,1008,567);
+    readonly Volume3 sim;
     readonly Tuning tuning;
     readonly C.Image stage=new C.Image{Stretch=Stretch.Uniform,Cursor=System.Windows.Input.Cursors.SizeAll};
     readonly C.DockPanel root=new C.DockPanel();
@@ -3769,6 +3809,7 @@ sealed class VolumeLab : Window {
     }
     public VolumeLab(Tuning values){
         tuning=values;
+        sim=new Volume3(372,198,1008,567,null,values.Is("smooth3"));
         Title="Snowfall  ·  3D 試驗場";Background=ColorOf("#0D1929");
         FontFamily=new FontFamily("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
         Width=Math.Min(1010,SystemParameters.WorkArea.Width-24);
@@ -3838,7 +3879,7 @@ sealed class VolumeLab : Window {
             for(int i=0;i<800&&lab.sim.Last.steps<3;i++){
                 lab.Update();Thread.Sleep(8);
             }
-            if(lab.sim.Error!=null||lab.sim.Last.live<4000)throw new Exception("3D inspection window");
+            if(lab.sim.Error!=null||lab.sim.Last.live<3000)throw new Exception("3D inspection window");
             lab.paused=true;lab.manual=true;lab.pitch=.7;lab.yaw=.39;lab.dirty=true;lab.Update();
             lab.Photograph("lab13.png");
             Console.WriteLine("PASS 3D inspection window, counts and WPF render");

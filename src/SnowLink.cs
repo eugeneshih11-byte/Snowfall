@@ -32,14 +32,26 @@ internal struct Flight {
 }
 internal sealed class LinkAddress {
     public IPAddress IP;
+    public IPAddress Mask;
     public string Label;
     public int Rank;
+    public bool Matches(IPAddress address){
+        if(Mask==null||address==null||IP.Equals(address))return false;
+        byte[] x=IP.GetAddressBytes(),y=address.GetAddressBytes(),m=Mask.GetAddressBytes();
+        if(x.Length!=4||y.Length!=4||m.Length!=4)return false;
+        bool masked=false;
+        for(int i=0;i<4;i++){
+            if((x[i]&m[i])!=(y[i]&m[i]))return false;
+            if(m[i]!=0)masked=true;
+        }
+        return masked;
+    }
     public override string ToString(){return IP+"   "+Label;}
 }
 
-// Two peers, one authenticated UDP association. No broadcasts, remote input,
+// Two peers, one authenticated association. No broadcasts, remote input,
 // files, account identifiers or desktop pixels. The pairing secret stays local.
-internal sealed class SnowLink : IDisposable {
+internal sealed partial class SnowLink : IDisposable {
     internal const int Port=48762;
     const uint Magic=0x314C4653;
     const byte Hello=1,Transfer=2,Receipt=3,Bye=4;
@@ -60,6 +72,20 @@ internal sealed class SnowLink : IDisposable {
     ulong window;
     bool acknowledged,playing,peerPlaying;
     public int Side{get;private set;}
+    // A session's initiator remains fixed. A signed hello advertises the
+    // current layout revision separately, so either end can swap monitors.
+    // Old clients send zero and keep their original left/right ordering.
+    long layout=2;
+    public bool CanReorder{get;private set;}
+    public Action<int> OnRemoteReorder;
+    public int Seat{get{return (layout&1)==0?Side:-Side;}}
+    public bool SwapScreens(){
+        if(!Paired||!CanReorder||layout>=Int32.MaxValue)return false;
+        ChangeLayout(layout+1);return true;
+    }
+    void ChangeLayout(long revision){
+        layout=revision;nextHello=0;ResetRoute();
+    }
     public bool Running{get{return socket!=null;}}
     public bool Paired{get{return Running&&acknowledged&&watch.ElapsedMilliseconds-lastSeen<1800;}}
     public bool PeerPlaying{get{return peerPlaying;}}
@@ -88,7 +114,7 @@ internal sealed class SnowLink : IDisposable {
                 var props=nic.GetIPProperties();
                 foreach(var u in props.UnicastAddresses)if(LocalNetwork(u.Address)){
                     int rank=props.GatewayAddresses.Count>0?0:nic.Name.IndexOf("Tailscale",StringComparison.OrdinalIgnoreCase)>=0?1:2;
-                    list.Add(new LinkAddress{IP=u.Address,Label=nic.Name,Rank=rank});
+                    list.Add(new LinkAddress{IP=u.Address,Mask=u.IPv4Mask,Label=nic.Name,Rank=rank});
                 }
             }
         }catch(NetworkInformationException){}
@@ -99,6 +125,20 @@ internal sealed class SnowLink : IDisposable {
         if(!IPAddress.TryParse(text,out ip)||ip.ToString()!=text||!LocalNetwork(ip))
             throw new ArgumentException("請填區域網路或虛擬區網的 IPv4 位址。");
         return ip;
+    }
+    public static LinkAddress ForInvitation(LinkAddress current,string value,List<LinkAddress> networks){
+        string[] parts=value.Normalize(NormalizationForm.FormKC).Trim().Split('/');
+        if(parts.Length!=2)return current;
+        IPAddress host=ParseAddress(parts[0]);
+        LinkAddress match=null;
+        foreach(var n in networks)if(n.IP.Equals(host))
+            throw new ArgumentException("這是本機的 IP。請貼上左邊那台電腦產生的配對碼。");
+        if(current!=null&&current.Matches(host))return current;
+        foreach(var n in networks)if(n.Matches(host)){
+            if(match!=null)return current;
+            match=n;
+        }
+        return match??current;
     }
     // The optional address box accepts copied invitations (including ones
     // truncated by the old box). Never adopt the other host's secret here.
@@ -131,15 +171,18 @@ internal sealed class SnowLink : IDisposable {
         Start(local,other,1,NewKey(),Port,Port,false);
     }
     public void Join(IPAddress local,string invitation){
-        string[] parts=invitation.Trim().Split('/');
+        string[] parts=invitation.Normalize(NormalizationForm.FormKC).Trim().Split('/');
         if(parts.Length!=2)throw new ArgumentException("請貼上左機的完整配對碼，包含 IP 和斜線。");
-        Start(local,ParseAddress(parts[0]),-1,Normalize(parts[1]),Port,Port,false);
+        IPAddress host=ParseAddress(parts[0]);
+        if(local.Equals(host))throw new ArgumentException("這是本機的配對碼。請在右機貼上左邊那台電腦產生的完整配對碼。");
+        Start(local,host,-1,Normalize(parts[1]),Port,Port,false);
     }
     public void AimAt(string address){
         if(!Running||Side!=1||Paired)return;
-        IPAddress other=PeerAddress(address);
-        if(other.Equals(((IPEndPoint)socket.LocalEndPoint).Address))throw new ArgumentException("請填右邊那台電腦的 IP。");
-        peer=new IPEndPoint(other,peerPort);remoteId=0;acknowledged=false;nextHello=0;
+        IPAddress other=String.IsNullOrWhiteSpace(address)?null:PeerAddress(address);
+        if(other!=null&&other.Equals(BoundAddress))throw new ArgumentException("請填右邊那台電腦的 IP。");
+        DropStream();observed=null;began=watch.ElapsedMilliseconds;
+        peer=other==null?null:new IPEndPoint(other,peerPort);remoteId=0;acknowledged=false;nextHello=0;
     }
     internal void Start(IPAddress local,IPAddress other,int side,string key,int localPort,int partnerPort,bool test){
         if((side!=1&&side!=-1)||(side==-1&&other==null))throw new ArgumentException("請先選擇左右位置。");
@@ -161,16 +204,23 @@ internal sealed class SnowLink : IDisposable {
         Invitation=(side==1?local:other)+"/"+FormatKey(key);
         Sent=Received=Unconfirmed=0;serial=nextBall=highest=topBall=nextHello=remoteId=0;window=0;
         LastFlight=new Flight();LastInbound=false;
-        acknowledged=peerPlaying=false;playing=true;socket=next;
+        acknowledged=peerPlaying=CanReorder=false;layout=2;playing=true;socket=next;
+        BeginFallback();
     }
     void Transmit(byte kind,long id,Flight shot){
         if(socket==null||peer==null)return;
         byte[] packet=new byte[PacketBytes];
         using(var w=new BinaryWriter(new MemoryStream(packet))){
             w.Write(Magic);w.Write(kind);w.Write((sbyte)Side);w.Write((byte)(playing?1:0));w.Write((byte)0);
-            w.Write(localId);w.Write(remoteId);w.Write(++serial);w.Write(id);shot.Write(w);
+            w.Write(localId);w.Write(remoteId);w.Write(++serial);w.Write(kind==Hello?-layout:id);shot.Write(w);
         }
         Buffer.BlockCopy(mac.ComputeHash(packet,0,BodyBytes),0,packet,BodyBytes,32);
+        if(streamVerified||(kind==Hello&&Side<0&&streamRemote!=null)){
+            bool active=streamVerified;
+            WriteStream(packet);
+            if(active)return;
+        }
+        if(offlineUdpTest)return;
         try{socket.SendTo(packet,peer);}
         catch(SocketException e){
             if(e.SocketErrorCode!=SocketError.WouldBlock&&e.SocketErrorCode!=SocketError.ConnectionReset)
@@ -194,9 +244,21 @@ internal sealed class SnowLink : IDisposable {
         }
         window|=1UL<<(int)(topBall-id);
     }
-    void Receive(IPEndPoint from,long now){
-        if((from.Port!=peerPort&&!(peerPort==0&&IPAddress.IsLoopback(from.Address)))||peer!=null&&!peer.Equals(from)||
-           (!LocalNetwork(from.Address)&&!IPAddress.IsLoopback(from.Address))||!Authentic())return;
+    void Receive(IPEndPoint from,long now,bool viaStream=false){
+        if(streamVerified&&!viaStream)return;
+        if(!AllowedRemote(from.Address)||BitConverter.ToUInt32(buffer,0)!=Magic)return;
+        if(!viaStream&&from.Port!=peerPort&&!(peerPort==0&&IPAddress.IsLoopback(from.Address)))return;
+        if(peer!=null&&!peer.Equals(from))return;
+        // Hints only. An unverified hello never sets a peer, a session ID or
+        // a usable route, and never receives a reply.
+        if(buffer[4]==Hello&&!Paired&&unchecked((sbyte)buffer[5])==Side){
+            Observe("兩邊選了相同位置。左機按「建立配對」，右機改選「本機在右邊」加入。",now);
+            return;
+        }
+        if(!Authentic()){
+            if(buffer[4]==Hello&&!Paired)Observe("收到連線請求，但配對碼不同。請在右機重新貼上左機目前的完整配對碼。",now);
+            return;
+        }
         using(var r=new BinaryReader(new MemoryStream(buffer,0,BodyBytes,false))){
             if(r.ReadUInt32()!=Magic)return;
             byte kind=r.ReadByte();
@@ -210,7 +272,18 @@ internal sealed class SnowLink : IDisposable {
                 highest=0;topBall=0;window=0;acknowledged=false;
             }
             if(seq<=highest)return;
+            if(viaStream){streamVerified=true;streamSeen=now;}
+            observed=null;
             highest=seq;
+            if(kind==Hello){
+                CanReorder=id<=-2&&id>=-Int32.MaxValue;
+                if(CanReorder&&-id>layout){
+                    ChangeLayout(-id);
+                    if(OnRemoteReorder!=null)OnRemoteReorder(Seat);
+                }
+                else if(!CanReorder&&layout!=2)ChangeLayout(2);
+                else if(CanReorder&&-id<layout)nextHello=0;
+            }
             if(target==0){Transmit(Hello,0,new Flight());return;}
             if(kind==Bye){ResetRoute();acknowledged=false;nextHello=now+350;return;}
             bool first=!acknowledged;
@@ -224,7 +297,7 @@ internal sealed class SnowLink : IDisposable {
                 }
             }else if(kind==Transfer){
                 var shot=Flight.Read(r);
-                if(!shot.Valid(-Side))return;
+                if(!shot.Valid(-Seat))return;
                 if(!Known(id)){
                     if(!playing||arriving.Count>=16)return;
                     Remember(id);arriving.Enqueue(shot);Received++;
@@ -255,6 +328,7 @@ internal sealed class SnowLink : IDisposable {
         if(socket==null)return;
         long now=watch.ElapsedMilliseconds;
         if(playing!=ready){playing=ready;nextHello=0;}
+        ServiceStream(now);
         // Bounded work per desktop refresh, including on a busy network.
         for(int i=0;i<24;i++){
             try{
@@ -272,7 +346,7 @@ internal sealed class SnowLink : IDisposable {
         if(now>=nextHello){Transmit(Hello,0,new Flight());nextHello=now+(Paired?330:450);}
         lock(sync){
             if(!Paired||!playing||!peerPlaying)Route=0;
-            else if(Route==0)Route=Side*(++epoch);
+            else if(Route==0)Route=Seat*(++epoch);
         }
         Flush();
     }
@@ -292,12 +366,15 @@ internal sealed class SnowLink : IDisposable {
             var p=pending[i];
             if(p.Until<=now){pending.RemoveAt(i);Unconfirmed++;continue;}
             if(p.Next>now||!Paired||!peerPlaying)continue;
-            Transmit(Transfer,p.Id,p.Shot);p.Next=now+110;
+            Transmit(Transfer,p.Id,p.Shot);
+            if(!Paired)return;
+            p.Next=now+110;
         }
     }
     public void Dispose(){
         if(socket!=null){
             Transmit(Bye,0,new Flight());
+            EndFallback();
             socket.Close();socket=null;
         }
         if(mac!=null){mac.Dispose();mac=null;}
