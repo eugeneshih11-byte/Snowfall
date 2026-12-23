@@ -19,6 +19,8 @@
 
 ### 手機體感
 
+電腦與手機使用體感互丟時，Windows 端另需 [Microsoft Visual C++ v14 Redistributable x64](https://learn.microsoft.com/zh-tw/cpp/windows/latest-supported-vc-redist/)。請安裝最新版並保留 ZIP 內的 `datachannel.dll`。一般觸控互丟和桌面飄雪不需要這個額外元件。若檔案已在程式旁邊但載入失敗，先[安裝或修復 x64 執行階段](https://aka.ms/vc14/vc_redist.x64.exe)，再重啟 Snowfall。
+
 [在手機開啟單機體感雪景](https://eugeneshih11-byte.github.io/Snowfall/) · 訪客無須登入，也不用安裝 App。若想跟電腦互丟雪球，請先使用「手機丟雪球」頁面的 QR 碼。
 
 1. 手機留在已連線的區網分頁，點「體感」。Snowfall 會開啟固定的 HTTPS 網頁。保留原分頁，讓它協助建立 WebRTC 直連。若瀏覽器提示，允許彈出新頁面及區域網路存取。

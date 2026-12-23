@@ -22,7 +22,14 @@ internal static class PhoneChecks
         return data;
     }
 
-    static byte[] PhoneRequest(Uri url, byte[] packet, string token, bool ok = true)
+    static byte[] PhoneRequest(
+        Uri url,
+        byte[] packet,
+        string token,
+        bool ok = true,
+        bool offer = false,
+        int errorStatus = 403
+    )
     {
         using (var connection = new TcpClient())
         {
@@ -30,7 +37,11 @@ internal static class PhoneChecks
             connection.ReceiveTimeout = 3500;
             var stream = connection.GetStream();
             var head =
-                (packet == null ? "GET /" : "POST /snow")
+                (
+                    packet == null ? "GET /"
+                    : offer ? "POST /motion"
+                    : "POST /snow"
+                )
                 + " HTTP/1.1\r\nHost: "
                 + url.Authority
                 + "\r\nOrigin: http://"
@@ -48,13 +59,44 @@ internal static class PhoneChecks
             stream.CopyTo(data);
             string output = Encoding.ASCII.GetString(data.ToArray());
             RequireLink(
-                output.StartsWith(ok ? "HTTP/1.1 200" : "HTTP/1.1 403"),
+                output.StartsWith(ok ? "HTTP/1.1 200" : "HTTP/1.1 " + errorStatus),
                 "phone HTTP status"
             );
             int offset = output.IndexOf("\r\n\r\n") + 4;
             var body = new byte[data.Length - offset];
             Array.Copy(data.ToArray(), offset, body, 0, body.Length);
             return body;
+        }
+    }
+
+    internal static void VerifyMotionFailure(string expected)
+    {
+        using (var phone = new PhoneLink())
+        {
+            phone.StartLoopback();
+            phone.Tick(true, 1);
+            var url = new Uri(phone.Url);
+            var token = url.Fragment.Substring(1);
+            var hello = PhonePacket(0, 0, new Flight());
+            PhoneRequest(url, hello, token);
+            var denied = PhoneRequest(url, hello, "invalid", false, true);
+            RequireLink(denied.Length == 0, "unauthorized offer error detail");
+            string code = Encoding.ASCII.GetString(
+                PhoneRequest(url, hello, token, false, true, 503)
+            );
+            RequireLink(
+                code == expected
+                    && phone.MotionError == MotionLink.Describe(expected)
+                    && !String.IsNullOrEmpty(phone.MotionError),
+                "motion error " + code + " expected " + expected
+            );
+            RequireLink(
+                PhoneRequest(url, hello, token).Length == 64
+                    && phone.Connected
+                    && !phone.MotionChannel,
+                "fallback touch channel"
+            );
+            Console.WriteLine("PASS motion {0}, restricted diagnostics and touch fallback", code);
         }
     }
 

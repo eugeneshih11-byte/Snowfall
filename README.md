@@ -18,7 +18,9 @@
 - **另一台電腦**　在兩台電腦的「跨電腦丟雪球」對好左右位置，由左機建立配對，右機貼上完整配對碼。[配對與排錯](docs/Playing.md#兩台電腦一起玩)
 - **天氣與 3D**　可以單獨關閉暴風雪、日照和融水。想玩更細緻的雪水模擬，再開啟「3D 模擬」。切換模式會重建積雪。[完整玩法](docs/Playing.md)
 
-需要 Windows x64 與 .NET Framework 4.8。可攜版未簽章。連線預設關閉，請在可信任的區網內使用，避免分享配對碼或 QR 碼。[連線資料與隱私](docs/Playing.md#資料與連線範圍)
+需要 Windows x64 與 .NET Framework 4.8。電腦與手機使用體感互丟時，Windows 端另需 [Microsoft Visual C++ v14 Redistributable x64](https://learn.microsoft.com/zh-tw/cpp/windows/latest-supported-vc-redist/)。請安裝最新版並保留 ZIP 內的 `datachannel.dll`。一般觸控互丟和桌面飄雪不需要這個額外元件。
+
+可攜版未簽章。連線預設關閉，請在可信任的區網內使用，避免分享配對碼或 QR 碼。[連線資料與隱私](docs/Playing.md#資料與連線範圍)
 
 ## 開發與授權
 

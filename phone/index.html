@@ -303,7 +303,19 @@ function privateSource(origin){
      (a[0]===100&&a[1]>=64&&a[1]<=127)||(a[0]===169&&a[1]===254))
  }catch{return false}
 }
+const motionProblems=new Map([
+ ['missing','電腦缺少 datachannel.dll，請完整解壓縮 Snowfall'],
+ ['dependency','電腦無法載入體感元件，請安裝或修復 Visual C++ v14 x64'],
+ ['format','電腦的體感元件格式不符，請重新解壓縮 x64 版'],
+ ['version','電腦的體感元件版本不相容，請從同一份 ZIP 重新解壓縮'],
+ ['connection','體感連線未建立，請檢查區網或稍後再試']
+]);
+let motionFailure='';
 function sendOffer(){
+ if(waitingPeer&&popup&&!popup.closed&&motionFailure){
+  popup.postMessage({kind:'snow-failed',reason:motionFailure},trustedOrigin);
+  waitingPeer=false;return
+ }
  if(!waitingPeer||!popup||popup.closed||!requestOffer)return;
  popup.postMessage({kind:'snow-offer',description:requestOffer,client,sequence,inbox},trustedOrigin);
  waitingPeer=false
@@ -311,22 +323,27 @@ function sendOffer(){
 async function startMotionLink() {
  if(!live){hint('請等電腦連線完成，再點體感');return}
  if(pending.length){hint('等上一球送到再切換');return}
- requestOffer=handoff=null;waitingPeer=false;
+ requestOffer=handoff=null;waitingPeer=false;motionFailure='';
  popup=window.open(staticSite+'#play','_blank');
  if(!popup){hint('請允許 Safari 彈出式視窗，再點體感');return}
  try{
   const b=new Uint8Array(64);b[0]=17;new DataView(b.buffer).setUint32(4,client,true);
   const r=await fetch('/motion',{method:'POST',headers:{'X-Snowfall':secret},body:b,credentials:'omit',cache:'no-store'});
+  if(r.status===503){
+   const code=await r.text();
+   if(motionProblems.has(code))motionFailure=code;
+  }
   if(!r.ok)throw Error();
   const answer=await r.text(),cut=answer.indexOf('\n');
   if(cut!==32)throw Error();
   handoff=answer.slice(0,cut);requestOffer=answer.slice(cut+1);sendOffer()
  }catch{
-  hint('無法建立體感連線，請確認電腦已更新到 v17.1');
-  if(popup&&!popup.closed)popup.postMessage({kind:'snow-failed'},trustedOrigin)
+  motionFailure=motionFailure||'connection';
+  hint(motionProblems.get(motionFailure)+'。仍可用觸控互丟',9200);
+  sendOffer()
  }
 }
-function localFallback(){
+function localFallback(reason){
  clearInterval(spinTimer);clearTimeout(channelTimer);
  if(peerOrigin&&window.opener)window.opener.postMessage({kind:'snow-back'},peerOrigin);
  const oldChannel=channel,oldPc=pc;
@@ -335,7 +352,7 @@ function localFallback(){
  if(oldPc)oldPc.close();
  live=false;
  status('掌上體感','#ffce8b');$('label').textContent='試丟';$('stats').textContent='';
- hint('可單機玩體感。要互丟，請回到原分頁再點體感',6500)
+ hint(motionProblems.has(reason)?motionProblems.get(reason)+'。回原分頁可用觸控互丟':'可單機玩體感。要互丟，請回到原分頁再點體感',9200)
 }
 function wire(data){
  return new Promise((resolve,reject)=>{
@@ -378,7 +395,7 @@ window.addEventListener('message',async e=>{
  const m=e.data;if(!m||typeof m!=='object')return;
  if(securePlay&&e.source===window.opener&&privateSource(e.origin)){
   if(m.kind==='snow-offer'&&!pc)acceptOffer(m,e.origin,e.source);
-  if(m.kind==='snow-failed')localFallback();
+  if(m.kind==='snow-failed')localFallback(m.reason);
   return
  }
  if(!session||e.origin!==trustedOrigin||!popup||e.source!==popup)return;

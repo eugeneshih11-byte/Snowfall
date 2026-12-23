@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -84,6 +85,29 @@ internal sealed class MotionLink : IDisposable
     volatile string offer,
         answer;
     internal volatile bool Active;
+
+    // Only fixed reason codes cross the network. Never include paths, SDP or exceptions.
+    internal string Failure => failure;
+    volatile string failure;
+
+    internal static string Describe(string code)
+    {
+        switch (code)
+        {
+            case "missing":
+                return "缺少 datachannel.dll，請完整解壓縮 Windows x64 版。";
+            case "dependency":
+                return "無法載入體感相依項目，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。";
+            case "format":
+                return "體感元件格式或架構不符，請重新解壓縮 Windows x64 版。";
+            case "version":
+                return "體感元件版本不相容，請從同一份 ZIP 重新解壓縮。";
+            case "connection":
+                return "體感連線未建立，請檢查區網與防火牆。仍可用觸控互丟。";
+            default:
+                return null;
+        }
+    }
 
     internal MotionLink(IPAddress here, IPAddress peer, uint id, Func<byte[], byte[]> exchange)
     {
@@ -179,10 +203,42 @@ internal sealed class MotionLink : IDisposable
 
     void Run()
     {
+        try
+        {
+            RunChannel();
+        }
+        catch (DllNotFoundException)
+        {
+            failure = "dependency";
+        }
+        catch (EntryPointNotFoundException)
+        {
+            failure = "version";
+        }
+        catch (BadImageFormatException)
+        {
+            failure = "format";
+        }
+        finally
+        {
+            if (!stop && offer == null && failure == null)
+                failure = "connection";
+            Active = false;
+            done = true;
+        }
+    }
+
+    void RunChannel()
+    {
         int pc = -1,
             channel = -1;
         try
         {
+            if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, DLL)))
+            {
+                failure = "missing";
+                return;
+            }
             var cfg = new Config
             {
                 bind = local,
@@ -255,17 +311,18 @@ internal sealed class MotionLink : IDisposable
                 Thread.Sleep(8);
             }
         }
-        catch (DllNotFoundException) { }
-        catch (EntryPointNotFoundException) { }
-        catch (BadImageFormatException) { }
         finally
         {
-            done = true;
-            Active = false;
-            if (channel >= 0)
-                rtcDeleteDataChannel(channel);
-            if (pc >= 0)
-                rtcDeletePeerConnection(pc);
+            try
+            {
+                if (channel >= 0)
+                    rtcDeleteDataChannel(channel);
+            }
+            finally
+            {
+                if (pc >= 0)
+                    rtcDeletePeerConnection(pc);
+            }
         }
     }
 }

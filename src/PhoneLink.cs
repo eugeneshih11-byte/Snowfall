@@ -34,6 +34,14 @@ internal sealed partial class PhoneLink : IDisposable
     TcpListener server;
     MotionLink motion;
     long lastMotion = -4000;
+    internal string MotionError
+    {
+        get
+        {
+            lock (gate)
+                return MotionLink.Describe(motion?.Failure);
+        }
+    }
     public bool MotionChannel
     {
         get
@@ -306,7 +314,11 @@ internal sealed partial class PhoneLink : IDisposable
     {
         var head = Encoding.ASCII.GetBytes(
             "HTTP/1.1 "
-                + (status == 200 ? "200 OK" : "403 Forbidden")
+                + (
+                    status == 200 ? "200 OK"
+                    : status == 503 ? "503 Service Unavailable"
+                    : "403 Forbidden"
+                )
                 + "\r\n"
                 + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
                 + "Content-Security-Policy: default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
@@ -450,7 +462,19 @@ internal sealed partial class PhoneLink : IDisposable
                 }
             }
             if (bridge != null)
+            {
                 reply = bridge.Offer();
+                if (reply == null)
+                {
+                    Reply(
+                        s,
+                        503,
+                        "text/plain",
+                        Encoding.ASCII.GetBytes(bridge.Failure ?? "connection")
+                    );
+                    return;
+                }
+            }
             if (reply != null)
             {
                 Reply(s, 200, "application/octet-stream", reply);

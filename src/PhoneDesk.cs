@@ -301,7 +301,8 @@ sealed partial class WeatherDesk
             phoneQr.Source = on ? MakeQr(qrSource) : null;
         }
         phoneNote.Text =
-            phoneError
+            phone.MotionError
+            ?? phoneError
             ?? phone.Message
             ?? (
                 paired ? "手機點「體感」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。"

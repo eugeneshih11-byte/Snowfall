@@ -37,6 +37,7 @@ internal static class DistributionChecks
                 "ReplayDesktop",
                 "ReplayVolume",
                 "VerifyPhones",
+                "VerifyMotionFailure",
                 "VerifyLinks",
                 "VerifyPeerProcess",
                 "CheckPeer",

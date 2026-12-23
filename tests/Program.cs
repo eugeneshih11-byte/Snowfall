@@ -33,7 +33,9 @@ static class TestProgram
         }
         try
         {
-            if (args.Length == 2 && args[0] == "--replay")
+            if (args.Length == 2 && args[0] == "--motion-error")
+                PhoneChecks.VerifyMotionFailure(args[1]);
+            else if (args.Length == 2 && args[0] == "--replay")
                 ReplayChecks.Replay(args[1]);
             else
                 DesktopScenarios.Test();
