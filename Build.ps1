@@ -38,19 +38,8 @@ try {
         & $runner --package (Join-Path $out.FullName 'Snowfall.exe')
         if($LASTEXITCODE){throw 'Production executable failed its smoke test'}
         $report=New-Item -ItemType Directory -Path .\validation -Force
-        # Each probe has its own DLL search directory. Never change the installation.
-        $probe=New-Item -ItemType Directory -Path (Join-Path $report.FullName ('motion-'+[guid]::NewGuid().ToString('N')))
-        Copy-Item -LiteralPath $runner -Destination $probe.FullName
-        Set-Location -LiteralPath $probe.FullName
-        & ./Snowfall.Tests.exe --motion-error missing
-        if($LASTEXITCODE){throw 'Missing WebRTC DLL diagnostic failed'}
-        # An unrelated native module has no WebRTC exports and must be rejected.
-        Copy-Item -LiteralPath (Join-Path $out.FullName 'SnowVolume.dll') -Destination ./datachannel.dll
-        & ./Snowfall.Tests.exe --motion-error version
-        if($LASTEXITCODE){throw 'Incompatible WebRTC DLL diagnostic failed'}
+        & .\tests\MotionProbes.ps1 -Runner $runner -Report $report.FullName -NativeLibrary (Join-Path $out.FullName 'SnowVolume.dll')
         Set-Location -LiteralPath $report.FullName
-        Remove-Item -LiteralPath (Join-Path $probe.FullName 'Snowfall.Tests.exe'),(Join-Path $probe.FullName 'datachannel.dll')
-        Remove-Item -LiteralPath $probe.FullName
         $log=(& $runner | Out-String)
         $log | Set-Content -LiteralPath .\desktop.log -Encoding utf8
         $log
