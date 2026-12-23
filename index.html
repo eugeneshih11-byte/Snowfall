@@ -64,7 +64,7 @@ function chooseWeather(){
 }
 $('sky').onclick=()=>{
  mobileSky=(mobileSky+1)%(live?4:3);chooseWeather();
- hint(['手機持續飄雪','手機暴風雪','放晴融雪','跟隨電腦天氣'][mobileSky],2200)
+ hint(['手機持續飄雪','手機暴風雪','拿起雪球靠近太陽，會融得更快','跟隨電腦天氣'][mobileSky],2200)
 };
 const back=document.createElement('canvas'),bg=back.getContext('2d');
 function hint(s,ms=4200){$('hint').textContent=s;$('hint').style.opacity='1';hintTime=performance.now()+ms}
@@ -77,6 +77,9 @@ function glow(c,x,y,r,color){
 }
 function linear(c,top,end,colors){
  const g=c.createLinearGradient(0,top,0,end);colors.forEach((s,i)=>g.addColorStop(i/(colors.length-1),s));return g
+}
+function orbLight(){
+ return {x:width*.71,y:height*.292,r:Math.min(width,height)*(sky===2?.072:.054)}
 }
 function landscape(){
  const c=bg,w=width,h=height,day=sky===2,storm=sky===1;
@@ -95,7 +98,13 @@ function landscape(){
   }
  }
  if(!storm){
-  let x=w*.71,y=h*.292,r=Math.min(w,h)*(day?.072:.054);
+  let {x,y,r}=orbLight();
+  if(day){
+   glow(c,x,y,r*5,'#ffc65de6');
+   c.save();c.translate(x,y);c.lineWidth=2;c.strokeStyle='#fff4b4d9';c.lineCap='round';
+   for(let j=0;j<14;j++){c.rotate(TAU/14);c.beginPath();c.moveTo(r*1.23,0);c.lineTo(r*(j%2?1.57:1.71),0);c.stroke()}
+   c.restore()
+  }
   glow(c,x,y,r*5,day?'#ffe9b9c9':'#b8f3ff80');dot(c,x,y,r,day?'#fff8d7':'#fffbdf');
   if(!day)for(let i=0;i<18;i++){const a=rnd()*TAU,t=rnd()*.85*r;dot(c,x+Math.cos(a)*t,y+Math.sin(a)*t,r*.12*rnd(),'#bcc9db3d')}
  }
@@ -521,7 +530,27 @@ $('toss').onclick=()=>{
  q.vx=direction*760;q.vy=-340;q.spin=q.vx/q.r*.57;
  if(!live||paused){q.x=width*.27;q.vx=width*.45;q.y=height*.80;q.vy=-Math.min(1220,Math.sqrt(height*1720))}
 };
+const waterDrops=[];
+function heatBall(q,dt){
+ if(sky!==2||paused&&mobileSky===3)return false;
+ const light=orbLight();
+ const gap=Math.max(0,Math.hypot(q.x-light.x,q.y-light.y)-light.r-q.r);
+ const t=clamp(gap/clamp(width*.33,104,172),0,1);
+ const direct=(1-t*t*(3-2*t))**2;
+ const loss=dt*(1.4+24*direct);
+ q.loose*=Math.exp(-dt*(2+8*direct));q.r=Math.max(0,q.r-loss);
+ q.water=(q.water||0)+loss*q.r;
+ if(q.water>8&&waterDrops.length<110){
+  q.water%=8;
+  waterDrops.push({x:q.x+(rand()-.5)*q.r,y:q.y+q.r*.8,vx:q.vx*.17,vy:Math.max(0,q.vy*.24),r:1.4+rand()*1.9})
+ }
+ return q.r<1
+}
 function drift(dt){
+ for(let i=waterDrops.length-1;i>=0;i--){
+  const d=waterDrops[i];d.vy+=dt*1420;d.vx+=gravityX*1420*dt;d.x+=dt*d.vx;d.y+=dt*d.vy;
+  if(d.y>=level(d.x)||d.x<0||d.x>width)waterDrops.splice(i,1)
+ }
  for(let p of flakes){
   p.x+=dt*(gravityX*85*p.r+(sky===1?-252:9)*p.r+Math.sin(time+p.p)*12);
   p.y+=dt*(sky===1?129:54)*(p.r+.35);
@@ -542,7 +571,16 @@ function drift(dt){
   bank[i]=clamp(bank[i]+(avg-bank[i])*Math.min(1,dt*11)-(sky===2&&(!paused||mobileSky!==3)?3*dt:0),0,height*.18)
  }
  for(let i=balls.length-1;i>=0;i--){
-  let q=balls[i];if(q===grip)continue;
+  let q=balls[i];
+  // Heating is independent of source, ground contact and finger capture.
+  if(heatBall(q,dt)){
+   if(q===grip){
+    if(pointer!==null&&canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
+    pointer=null;grip=null;drag=[]
+   }
+   balls.splice(i,1);continue
+  }
+  if(q===grip)continue;
   q.vx=clamp(q.vx+gravityX*1420*dt,-2250,2250);
   q.vy=Math.min(q.vy+1420*Math.sqrt(1-gravityX*gravityX)*dt,4000);
   q.x+=q.vx*dt;q.y+=q.vy*dt;q.angle+=q.spin*dt;
@@ -565,7 +603,6 @@ function drift(dt){
    }
    q.vy=q.vy>158?-q.vy*.12:0;
    q.vx*=Math.exp(-dt*2.5);q.spin=q.vx/r;
-   if(sky===2&&(!paused||mobileSky!==3)){q.r-=dt*1.4;if(q.r<2){balls.splice(i,1);continue}}
   }
  }
  for(let i=0;i<balls.length;i++)for(let j=i+1;j<balls.length;j++){
@@ -608,6 +645,10 @@ function frame(now){
   if(q!==grip)drawBall(q)
  }
  if(grip)drawBall(grip);
+ for(const d of waterDrops){
+  c.fillStyle='#75caffbf';c.beginPath();c.ellipse(d.x,d.y,d.r,d.r*(1.15+clamp(d.vy/500,0,1)),0,0,TAU);c.fill();
+  dot(c,d.x-.23*d.r,d.y-.35*d.r,d.r*.40,'#eaffff')
+ }
  for(let p of dust)dot(c,p.x,p.y,p.r,'#f5fbff');
  if(now>hintTime)$('hint').style.opacity=0;
  requestAnimationFrame(frame)
