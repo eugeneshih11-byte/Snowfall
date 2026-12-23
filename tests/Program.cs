@@ -28,15 +28,15 @@ static class TestProgram
         SetProcessDPIAware();
         if (args.Length > 0 && args[0] == "link-peer-test")
         {
-            Drift.CheckPeer(args);
+            DesktopChecks.CheckPeer(args);
             return;
         }
         try
         {
             if (args.Length == 2 && args[0] == "--replay")
-                Drift.Replay(args[1]);
+                DesktopChecks.Replay(args[1]);
             else
-                Drift.Test();
+                DesktopChecks.Test();
         }
         catch (Exception ex)
         {

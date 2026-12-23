@@ -4,7 +4,7 @@ using System.IO;
 using System.Windows;
 using static SnowPhysics;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     static void TestWater()
     {
@@ -12,10 +12,10 @@ partial class Drift
         {
             var scene = new Drift(1280, 672)
             {
-                Automatic = false,
+                Sky = { Automatic = false },
                 OutletHeight = fps == 60 ? 48 : 0,
             };
-            scene.Track(new Rect(106, 304, 942, 112));
+            scene.Surfaces.Track(new Rect(106, 304, 942, 112));
             scene.Windows(
                 new List<Pane>
                 {
@@ -31,64 +31,70 @@ partial class Drift
                 r = 24,
                 loose = 492,
             };
-            scene.balls.Add(q);
+            scene.Plane.Balls.Add(q);
             scene.Grab(q, new Point(q.x, q.y));
             double initial =
-                q.Mass + scene.floor.Total() + scene.edges[0].Total() + scene.rim.Total();
+                q.Mass
+                + scene.Surfaces.Floor.Total()
+                + scene.Surfaces.Edges[0].Total()
+                + scene.Surfaces.Rim.Total();
             double peak = 0;
             for (int k = 0; k < fps * 20; k++)
             {
                 scene.Step(1.0 / fps, -80, -80);
-                double remain = scene.floor.Total() + scene.edges[0].Total() + scene.rim.Total();
-                if (scene.balls.Contains(q))
+                double remain =
+                    scene.Surfaces.Floor.Total()
+                    + scene.Surfaces.Edges[0].Total()
+                    + scene.Surfaces.Rim.Total();
+                if (scene.Plane.Balls.Contains(q))
                     remain += q.Mass;
-                double moving = scene.water.InTransit();
+                double moving = scene.Water.InTransit();
                 peak = Math.Max(peak, moving);
                 if (
-                    Math.Abs(initial - remain - scene.water.Generated) > .001
+                    Math.Abs(initial - remain - scene.Water.Generated) > .001
                     || Math.Abs(
-                        scene.water.Generated - moving - scene.water.West - scene.water.East
+                        scene.Water.Generated - moving - scene.Water.West - scene.Water.East
                     ) > .001
                 )
                     throw new Exception(
-                        "water budget " + k + " " + (initial - remain - scene.water.Generated)
+                        "water budget " + k + " " + (initial - remain - scene.Water.Generated)
                     );
             }
             if (
-                scene.water.CaughtDrops < 5
-                || scene.water.DripCount < 50
+                scene.Water.CaughtDrops < 5
+                || scene.Water.DripCount < 50
                 || peak < 15000
-                || scene.water.West < initial * .15
-                || scene.water.East < initial * .15
-                || Math.Abs(scene.water.West + scene.water.East - initial) > .01
-                || scene.water.InTransit() > .01
+                || scene.Water.West < initial * .15
+                || scene.Water.East < initial * .15
+                || Math.Abs(scene.Water.West + scene.Water.East - initial) > .01
+                || scene.Water.InTransit() > .01
             )
                 throw new Exception(
                     "outlet or pool "
-                        + scene.water.West
+                        + scene.Water.West
                         + " "
-                        + scene.water.East
+                        + scene.Water.East
                         + " "
-                        + scene.water.InTransit()
+                        + scene.Water.InTransit()
                 );
             Console.WriteLine(
                 "PASS runoff {0} fps, {1} drops, {2} landed on lower windows, total {3:F2} left {4:F2} right {5:F2}",
                 fps,
-                scene.water.DripCount,
-                scene.water.CaughtDrops,
+                scene.Water.DripCount,
+                scene.Water.CaughtDrops,
                 initial,
-                scene.water.West,
-                scene.water.East
+                scene.Water.West,
+                scene.Water.East
             );
         }
-        var off = new Drift(1200, 680) { Automatic = false };
+        var off = new Drift(1200, 680) { Sky = { Automatic = false } };
         off.options.Set("settle", 0);
         off.options.Set("flakes", 240);
         off.Configure();
-        off.StartStorm(225, 300);
+        off.Sky.StartStorm(225, 300);
         for (int n = 0; n < 500; n++)
             off.Step(.02, 100, 10);
-        if (off.floor.Total() != 0)
+        if (off.Surfaces.Floor.Total() != 0)
             throw new Exception("disabled accumulation");
         off.options.Set("gravity", 165);
         off.options.Set("flow", 650);
@@ -96,21 +102,21 @@ partial class Drift
         off.Configure();
         off.StartSun();
         if (
-            Math.Abs(off.world.Gravity.Y * Scale - Gravity * 1.65) > .01
-            || off.water.FlowSpeed != 650
-            || off.Automatic
+            Math.Abs(off.Plane.Bodies.World.Gravity.Y * Scale - Gravity * 1.65) > .01
+            || off.Water.FlowSpeed != 650
+            || off.Sky.Automatic
         )
             throw new Exception("live change");
         var center = new Drift(1000, 500);
-        center.water.MeltOn(center.floor, 500, 5000);
-        center.water.Flow(.02);
-        if (center.water.East != 0 || center.water.West != 0 || center.water.InTransit() < 4999)
+        center.Water.MeltOn(center.Surfaces.Floor, 500, 5000);
+        center.Water.Flow(.02);
+        if (center.Water.East != 0 || center.Water.West != 0 || center.Water.InTransit() < 4999)
             throw new Exception("premature exit");
         for (int n = 0; n < 300; n++)
-            center.water.Flow(.02);
+            center.Water.Flow(.02);
         if (
-            Math.Abs(center.water.East - 2500) > .0001
-            || Math.Abs(center.water.West - 2500) > .0001
+            Math.Abs(center.Water.East - 2500) > .0001
+            || Math.Abs(center.Water.West - 2500) > .0001
         )
             throw new Exception("asymmetric");
         Console.WriteLine(
@@ -154,79 +160,79 @@ partial class Drift
 
     static void TestWaterPhysics()
     {
-        var sponge = new Drift(960, 515) { Automatic = false };
+        var sponge = new Drift(960, 515) { Sky = { Automatic = false } };
         for (int j = 0; j <= 320; j++)
-            sponge.floor.snow[j] = 24;
+            sponge.Surfaces.Floor.snow[j] = 24;
         for (int j = 112; j <= 208; j++)
-            sponge.water.MeltOn(sponge.floor, j * 3, 92);
+            sponge.Water.MeltOn(sponge.Surfaces.Floor, j * 3, 92);
         for (int k = 0; k < 16; k++)
-            sponge.water.Flow(.016);
+            sponge.Water.Flow(.016);
         double heldWater = 0;
         for (int i = 0; i <= 320; i++)
-            heldWater += sponge.water.Soaked[i];
+            heldWater += sponge.Water.Soaked[i];
         if (
-            heldWater < sponge.water.Generated * .72
+            heldWater < sponge.Water.Generated * .72
             || Math.Abs(
-                sponge.water.Generated
-                    - sponge.water.InTransit()
-                    - sponge.water.West
-                    - sponge.water.East
+                sponge.Water.Generated
+                    - sponge.Water.InTransit()
+                    - sponge.Water.West
+                    - sponge.Water.East
             ) > .0001
         )
             throw new Exception("porosity " + heldWater);
         Console.WriteLine(
             "PASS pore absorption {0:F1}% after 0.256 s",
-            100 * heldWater / sponge.water.Generated
+            100 * heldWater / sponge.Water.Generated
         );
         foreach (int dir in new[] { -1, 1 })
         {
-            var basin = new Drift(960, 515) { Automatic = false, OutletHeight = 45 };
+            var basin = new Drift(960, 515) { Sky = { Automatic = false }, OutletHeight = 45 };
             for (int j = 106; j <= 124; j++)
-                basin.floor.snow[j] = basin.floor.snow[320 - j] = 38;
+                basin.Surfaces.Floor.snow[j] = basin.Surfaces.Floor.snow[320 - j] = 38;
             for (int j = 128; j <= 192; j++)
-                basin.water.MeltOn(basin.floor, j * 3, basin.water.LiquidUnit * 10);
+                basin.Water.MeltOn(basin.Surfaces.Floor, j * 3, basin.Water.LiquidUnit * 10);
             for (int k = 0; k < 80; k++)
-                basin.water.Flow(.018);
+                basin.Water.Flow(.018);
             double contained = 0;
             for (int j = 115; j <= 205; j++)
-                contained += basin.water.Pond[j];
-            if (contained < basin.water.Generated * .91)
-                throw new Exception("leaking dam " + contained / basin.water.Generated);
+                contained += basin.Water.Pond[j];
+            if (contained < basin.Water.Generated * .91)
+                throw new Exception("leaking dam " + contained / basin.Water.Generated);
             for (int j = 136; j <= 184; j++)
                 if (
-                    Math.Abs(basin.water.Head[j] - basin.water.Head[160]) > 1.2
-                    || basin.water.Head[j] < 7
+                    Math.Abs(basin.Water.Head[j] - basin.Water.Head[160]) > 1.2
+                    || basin.Water.Head[j] < 7
                 )
                     throw new Exception("water climbing banks");
             for (int j = 106; j <= 124; j++)
-                basin.floor.snow[dir < 0 ? j : 320 - j] = 2.25;
+                basin.Surfaces.Floor.snow[dir < 0 ? j : 320 - j] = 2.25;
             for (int k = 0; k < 320; k++)
-                basin.water.Flow(.018);
-            double near = dir > 0 ? basin.water.East : basin.water.West,
-                far = dir > 0 ? basin.water.West : basin.water.East;
-            if (near < basin.water.Generated * .20 || far > near * .10)
+                basin.Water.Flow(.018);
+            double near = dir > 0 ? basin.Water.East : basin.Water.West,
+                far = dir > 0 ? basin.Water.West : basin.Water.East;
+            if (near < basin.Water.Generated * .20 || far > near * .10)
                 throw new Exception("overtop " + dir + " " + near + " " + far);
             for (int j = 0; j <= 320; j++)
-                basin.floor.snow[j] = 0;
+                basin.Surfaces.Floor.snow[j] = 0;
             for (int k = 0; k < 490; k++)
-                basin.water.Flow(.018);
-            double remaining = basin.water.InTransit();
+                basin.Water.Flow(.018);
+            double remaining = basin.Water.InTransit();
             if (
-                Math.Abs(basin.water.Generated - basin.water.East - basin.water.West) > .0001
+                Math.Abs(basin.Water.Generated - basin.Water.East - basin.Water.West) > .0001
                 || remaining > .0001
             )
                 throw new Exception("barrier cleared " + remaining);
             Console.WriteLine(
                 "PASS blocked {0:F1}%, lower sill {1} spilled {2:F0}, far side {3:F0}, drained after thaw",
-                100 * contained / basin.water.Generated,
+                100 * contained / basin.Water.Generated,
                 dir,
                 near,
                 far
             );
         }
-        var pool = new Drift(960, 515) { Automatic = false };
+        var pool = new Drift(960, 515) { Sky = { Automatic = false } };
         for (int j = 0; j < Meltwater.CellCount; j++)
-            pool.water.MeltOn(pool.floor, j * 3, pool.water.LiquidUnit * 9);
+            pool.Water.MeltOn(pool.Surfaces.Floor, j * 3, pool.Water.LiquidUnit * 9);
         var q = new Snowball
         {
             x = 480,
@@ -234,24 +240,24 @@ partial class Drift
             r = 8,
             u = 300,
         };
-        pool.balls.Add(q);
-        pool.Fit(q);
-        pool.water.UpdateDisplacement();
+        pool.Plane.Balls.Add(q);
+        pool.Plane.Bodies.Fit(q);
+        pool.Water.UpdateDisplacement();
         if (
-            pool.water.ExcludedDepth[160] < .8
-            || Math.Abs(pool.water.Generated - pool.water.InTransit()) > .001
+            pool.Water.ExcludedDepth[160] < .8
+            || Math.Abs(pool.Water.Generated - pool.Water.InTransit()) > .001
         )
             throw new Exception("immersed volume");
-        pool.Evolve(FixedDt);
-        if (q.u >= 300 || pool.water.Velocity[160] >= 0 || pool.water.Velocity[161] <= 0)
+        pool.Plane.Evolve(FixedDt);
+        if (q.u >= 300 || pool.Water.Velocity[160] >= 0 || pool.Water.Velocity[161] <= 0)
             throw new Exception("water displacement");
-        pool.water.InjectDrop();
-        pool.water.Flow(.02);
+        pool.Water.InjectDrop();
+        pool.Water.Flow(.02);
         if (
-            pool.water.Splashes < 2
-            || pool.water.DropCount != 2
+            pool.Water.Splashes < 2
+            || pool.Water.DropCount != 2
             || Math.Abs(
-                pool.water.Generated - pool.water.InTransit() - pool.water.East - pool.water.West
+                pool.Water.Generated - pool.Water.InTransit() - pool.Water.East - pool.Water.West
             ) > .0001
         )
             throw new Exception("impact");
@@ -260,31 +266,26 @@ partial class Drift
         );
         foreach (int speed in new[] { 70, 650 })
         {
-            var test = new Drift(1230, 680)
-            {
-                Automatic = false,
-                OutletHeight = 60,
-                gravityScale = 2.3,
-            };
-            test.water.Configure(2.3, speed, true);
+            var test = new Drift(1230, 680) { Sky = { Automatic = false }, OutletHeight = 60 };
+            test.Water.Configure(2.3, speed, true);
             for (int j = 0; j < Meltwater.CellCount; j++)
-                test.floor.snow[j] = Math.Max(0, 20 * Math.Cos(j * .14));
+                test.Surfaces.Floor.snow[j] = Math.Max(0, 20 * Math.Cos(j * .14));
             for (int k = 0; k < 90; k++)
             {
-                test.water.MeltOn(test.floor, k * 53 % 1230, 7150);
-                test.water.Flow(k % 2 == 0 ? .08 : .007);
-                double remain = test.water.InTransit();
+                test.Water.MeltOn(test.Surfaces.Floor, k * 53 % 1230, 7150);
+                test.Water.Flow(k % 2 == 0 ? .08 : .007);
+                double remain = test.Water.InTransit();
                 if (
                     double.IsNaN(remain)
-                    || Math.Abs(remain + test.water.West + test.water.East - test.water.Generated)
+                    || Math.Abs(remain + test.Water.West + test.Water.East - test.Water.Generated)
                         > .0001
                 )
                     throw new Exception("large step");
                 for (int j = 0; j < Meltwater.CellCount; j++)
                     if (
-                        test.water.Pond[j] < -1e-8
-                        || test.water.Soaked[j] < -1e-8
-                        || test.water.Seep[j] < -1e-8
+                        test.Water.Pond[j] < -1e-8
+                        || test.Water.Soaked[j] < -1e-8
+                        || test.Water.Seep[j] < -1e-8
                     )
                         throw new Exception("negative volume");
             }

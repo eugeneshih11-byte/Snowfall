@@ -1,7 +1,7 @@
 using System;
 using System.Windows;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     static void TestWeatherSwitches()
     {
@@ -21,9 +21,9 @@ partial class Drift
                 wasWindy = false;
             for (int k = 0; k < 620; k++)
             {
-                field.Weather(.05, 150, 170);
-                bool sunny = field.sun > 0,
-                    windy = field.gust > 0;
+                field.AdvanceWeather(.05, 150, 170);
+                bool sunny = field.Sky.Heat > 0,
+                    windy = field.Sky.Gust > 0;
                 if (sunny && !wasSunny)
                     days++;
                 if (windy && !wasWindy)
@@ -31,7 +31,7 @@ partial class Drift
                 if (
                     sunny && windy
                     || !t.Is("sun") && field.DayProgress >= 0
-                    || !t.Is("storm") && (windy || field.squall.Count != 0)
+                    || !t.Is("storm") && (windy || field.Snowfall.Squall.Count != 0)
                 )
                     throw new Exception("cycle leak " + mask);
                 wasSunny = sunny;
@@ -45,14 +45,14 @@ partial class Drift
                 throw new Exception("manual sun");
             field.StopWeather();
             field.TargetStorm();
-            if ((field.focusDelay > 0) != t.Is("storm"))
+            if ((field.Sky.FocusDelay > 0) != t.Is("storm"))
                 throw new Exception("target storm");
             field.StormHere();
-            field.Weather(.25, 150, 170);
-            if ((field.gust > 0) != t.Is("storm"))
+            field.AdvanceWeather(.25, 150, 170);
+            if ((field.Sky.Gust > 0) != t.Is("storm"))
                 throw new Exception("manual gust");
-            field.water.MeltOn(field.floor, 217, 1234);
-            if ((field.water.InTransit() > 0) != t.Is("water"))
+            field.Water.MeltOn(field.Surfaces.Floor, 217, 1234);
+            if ((field.Water.InTransit() > 0) != t.Is("water"))
                 throw new Exception("water enabled");
             var f = Volume3.Settings(t);
             if (
@@ -66,19 +66,19 @@ partial class Drift
             "PASS all 8 weather combinations, automatic and manual, aimed storm and native flags"
         );
         var d = new Drift(860, 426);
-        d.StartStorm(345, 204);
-        d.Weather(5, 345, 204);
-        if (d.gust <= 0 || d.squall.Count == 0)
+        d.Sky.StartStorm(345, 204);
+        d.AdvanceWeather(5, 345, 204);
+        if (d.Sky.Gust <= 0 || d.Snowfall.Squall.Count == 0)
             throw new Exception("storm fixture");
         d.TargetStorm();
         d.options.Set("storm", 0);
         d.Configure();
-        if (d.gust != 0 || d.squall.Count != 0 || d.focusDelay >= 0)
+        if (d.Sky.Gust != 0 || d.Snowfall.Squall.Count != 0 || d.Sky.FocusDelay >= 0)
             throw new Exception("cancel wind");
         d.StartSun();
-        d.Weather(3, 0, 0);
-        d.water.MeltOn(d.floor, 307, 10000);
-        d.water.MeltOrb(
+        d.AdvanceWeather(3, 0, 0);
+        d.Water.MeltOn(d.Surfaces.Floor, 307, 10000);
+        d.Water.MeltOrb(
             new Snowball
             {
                 x = 140,
@@ -87,57 +87,57 @@ partial class Drift
             },
             4880
         );
-        d.water.Flow(.02);
-        d.floor.snow[180] = 13;
+        d.Water.Flow(.02);
+        d.Surfaces.Floor.snow[180] = 13;
         var ball = new Snowball
         {
-            x = d.SunX,
-            y = d.SunY,
+            x = d.Sky.SunX,
+            y = d.Sky.SunY,
             r = 25,
         };
-        d.balls.Add(ball);
+        d.Plane.Balls.Add(ball);
         d.Grab(ball, new Point(ball.x, ball.y));
-        if (d.water.InTransit() < 5000 || d.water.DropCount == 0)
+        if (d.Water.InTransit() < 5000 || d.Water.DropCount == 0)
             throw new Exception("wet fixture");
         d.options.Set("water", 0);
         d.Configure();
         if (
-            d.water.InTransit() != 0
-            || d.water.Generated != 0
-            || d.floor.snow[180] != 13
+            d.Water.InTransit() != 0
+            || d.Water.Generated != 0
+            || d.Surfaces.Floor.snow[180] != 13
             || d.held != ball
         )
             throw new Exception("dry toggle");
         for (int i = 0; i < 8; i++)
             d.Step(.02, ball.x, ball.y);
         if (
-            d.floor.snow[180] >= 13
+            d.Surfaces.Floor.snow[180] >= 13
             || ball.r >= 25
-            || d.water.Generated != 0
-            || d.water.InTransit() != 0
+            || d.Water.Generated != 0
+            || d.Water.InTransit() != 0
         )
             throw new Exception("dry sun");
         d.options.Set("water", 1);
         d.Configure();
-        if (d.water.InTransit() != 0)
+        if (d.Water.InTransit() != 0)
             throw new Exception("water resurrected");
         d.Step(.02, ball.x, ball.y);
-        if (d.water.Generated <= 0 || d.water.InTransit() <= 0)
+        if (d.Water.Generated <= 0 || d.Water.InTransit() <= 0)
             throw new Exception("new water");
-        double liquid = d.water.InTransit();
+        double liquid = d.Water.InTransit();
         d.options.Set("sun", 0);
         d.Configure();
-        if (d.sun != 0 || d.water.InTransit() != liquid || d.WeatherName != "一般飄雪")
+        if (d.Sky.Heat != 0 || d.Water.InTransit() != liquid || d.WeatherName != "一般飄雪")
             throw new Exception("keep existing water");
-        d.Weather(60, 0, 0);
-        if (d.sun != 0 || d.gust != 0)
+        d.AdvanceWeather(60, 0, 0);
+        if (d.Sky.Heat != 0 || d.Sky.Gust != 0)
             throw new Exception("weather returned");
         d.Release();
         d.options.Set("storm", 1);
         d.Configure();
-        d.Weather(5.1, 0, 0);
-        d.Weather(.05, 0, 0);
-        if (d.gust <= 0)
+        d.AdvanceWeather(5.1, 0, 0);
+        d.AdvanceWeather(.05, 0, 0);
+        if (d.Sky.Gust <= 0)
             throw new Exception("restart loop");
         Console.WriteLine(
             "PASS live wind stop, dry melt of held ball and bank, wet restart, no stale water"
@@ -186,19 +186,22 @@ partial class Drift
             desk.options.Set("auto", 0);
             desk.Configure();
             for (int i = 0; i <= 320; i++)
-                desk.floor.snow[i] = 25;
+                desk.Surfaces.Floor.snow[i] = 25;
             desk.StartSun();
             for (int i = 0; i < 22; i++)
                 desk.Step(.02, -100, -100);
             int near = rise < 50 ? 25 : 295;
             if (
-                desk.floor.snow[near] > 22
-                || desk.floor.snow[320 - near] < 24.5
-                || desk.water.Generated <= 0
-                || desk.SunY < desk.h * .91
+                desk.Surfaces.Floor.snow[near] > 22
+                || desk.Surfaces.Floor.snow[320 - near] < 24.5
+                || desk.Water.Generated <= 0
+                || desk.Sky.SunY < desk.h * .91
             )
                 throw new Exception(
-                    "early melt " + desk.floor.snow[near] + " " + desk.floor.snow[320 - near]
+                    "early melt "
+                        + desk.Surfaces.Floor.snow[near]
+                        + " "
+                        + desk.Surfaces.Floor.snow[320 - near]
                 );
         }
         Console.WriteLine(

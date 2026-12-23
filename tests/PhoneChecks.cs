@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     static byte[] PhonePacket(uint send, uint receipt, Flight shot)
     {
@@ -224,7 +224,7 @@ partial class Drift
                     if (volume)
                     {
                         TestVolumeFrame(field, -99, -99);
-                        var views = field.fluid.Balls;
+                        var views = field.VolumeView.Solver.Balls;
                         RequireLink(
                             views.Length == 1
                                 && Math.Abs(views[0].r - 15) < .01
@@ -236,9 +236,9 @@ partial class Drift
                     {
                         field.Step(.02, -99, -99);
                         RequireLink(
-                            field.balls.Count == 1
-                                && field.balls[0].r == 15
-                                && field.balls[0].v * sign < -745,
+                            field.Plane.Balls.Count == 1
+                                && field.Plane.Balls[0].r == 15
+                                && field.Plane.Balls[0].v * sign < -745,
                             "phone 2D return"
                         );
                     }

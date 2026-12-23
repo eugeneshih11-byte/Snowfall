@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using static SnowPhysics;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     static void RequireLink(bool value, string detail)
     {
@@ -76,11 +76,15 @@ partial class Drift
         RequireLink(b.Received == start + 1, "gate missed by test shot");
         if (field.InVolume)
             RequireLink(
-                field.fluid.Last.exported > 0 && field.fluid.Last.broken == 0,
+                field.VolumeView.Solver.Last.exported > 0
+                    && field.VolumeView.Solver.Last.broken == 0,
                 "3D wall fractured"
             );
         else
-            RequireLink(field.balls.Count == 0 && field.breaks == 0, "2D wall fractured");
+            RequireLink(
+                field.Plane.Balls.Count == 0 && field.Plane.Debris.Breaks == 0,
+                "2D wall fractured"
+            );
     }
 
     static void CheckScenes(bool left3, bool right3)
@@ -109,7 +113,7 @@ partial class Drift
                 if (right3)
                 {
                     TestVolumeFrame(second, -80, -80);
-                    var orbs = second.fluid.Balls;
+                    var orbs = second.VolumeView.Solver.Balls;
                     RequireLink(
                         orbs.Length == 1
                             && orbs[0].x > 20
@@ -121,7 +125,7 @@ partial class Drift
                 }
                 else
                 {
-                    var q = second.balls[0];
+                    var q = second.Plane.Balls[0];
                     RequireLink(
                         q.x == 16
                             && q.r == flight.r
@@ -138,11 +142,11 @@ partial class Drift
                 Snowball incoming;
                 if (right3)
                 {
-                    var face = second.fluid.Balls[0];
+                    var face = second.VolumeView.Solver.Balls[0];
                     incoming = second.Hit(new Point(face.x, face.y));
                 }
                 else
-                    incoming = second.balls[0];
+                    incoming = second.Plane.Balls[0];
                 RequireLink(incoming != null, "no ball to return");
                 second.Grab(incoming, new Point(incoming.x, incoming.y));
                 for (int i = 0; i < 18; i++)
@@ -176,17 +180,17 @@ partial class Drift
                 {
                     TestVolumeFrame(first, -90, -90);
                     RequireLink(
-                        first.fluid.Balls.Length == 1
-                            && first.fluid.Balls[0].x > 690
-                            && first.fluid.Balls[0].vx < 0,
+                        first.VolumeView.Solver.Balls.Length == 1
+                            && first.VolumeView.Solver.Balls[0].x > 690
+                            && first.VolumeView.Solver.Balls[0].vx < 0,
                         "return right edge 3D"
                     );
                 }
                 else
                     RequireLink(
-                        first.balls.Count == 1
-                            && first.balls[0].x > 760
-                            && first.balls[0].v == back.vx,
+                        first.Plane.Balls.Count == 1
+                            && first.Plane.Balls[0].x > 760
+                            && first.Plane.Balls[0].v == back.vx,
                         "return right edge 2D"
                     );
                 Console.WriteLine(
@@ -317,7 +321,7 @@ partial class Drift
             a.Pump(true);
             RequireLink(a.Route == 0, "disconnect");
             var field = LocalScreen(a, false, 710, 414);
-            field.balls.Add(
+            field.Plane.Balls.Add(
                 new Snowball
                 {
                     r = 16,
@@ -327,7 +331,10 @@ partial class Drift
                 }
             );
             field.Step(.04, -100, -100);
-            RequireLink(field.breaks == 1 && field.balls.Count == 0, "wall after disconnect");
+            RequireLink(
+                field.Plane.Debris.Breaks == 1 && field.Plane.Balls.Count == 0,
+                "wall after disconnect"
+            );
         }
         Console.WriteLine(
             "PASS link authentication, direction, validation, retries, pause, resume and disconnect"
@@ -651,7 +658,7 @@ partial class Drift
                     {
                         RequireLink(shot.vx > 650 && shot.r == 15, "child forward");
                         desk.Enter(shot);
-                        var q = desk.balls[0];
+                        var q = desk.Plane.Balls[0];
                         RequireLink(q.x == 16 && q.v == shot.vx && q.u == shot.vy, "child entry");
                         q.body.LinearVelocity = Vec(-540, -147);
                     }
@@ -719,8 +726,8 @@ partial class Drift
                             ball.vx < -520
                                 && ball.vy < 0
                                 && ball.r == 15
-                                && screen.balls.Count == 1
-                                && screen.balls[0].x > 900,
+                                && screen.Plane.Balls.Count == 1
+                                && screen.Plane.Balls[0].x > 900,
                             "separate process return"
                         );
                         returned = true;

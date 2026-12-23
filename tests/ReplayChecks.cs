@@ -4,7 +4,7 @@ using System.IO;
 using System.Windows;
 using static SnowPhysics;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     // Pin the order of all samples and write raw IEEE values. Compare traces
     // from the same runtime / processor, without rounding away small changes.
@@ -76,9 +76,9 @@ partial class Drift
             double y = 176;
             if (i == hz)
             {
-                if (desk.balls.Count == 0)
+                if (desk.Plane.Balls.Count == 0)
                     throw new Exception("no ball after first stroke");
-                var ball = desk.balls[0];
+                var ball = desk.Plane.Balls[0];
                 desk.Grab(ball, new Point(ball.x - ball.r * .25, ball.y));
                 picked = true;
             }
@@ -95,7 +95,7 @@ partial class Drift
                 }
             }
             if (i == 2 * hz)
-                desk.StartStorm(430, 365);
+                desk.Sky.StartStorm(430, 365);
             if (i == hz * 5 / 2)
                 desk.Motion(
                     new MotionFrame
@@ -126,37 +126,42 @@ partial class Drift
             if (i == hz * 9 / 2)
                 desk.Windows(new List<Pane>());
             if (i == 5 * hz)
-                desk.Track(Rect.Empty);
+                desk.Surfaces.Track(Rect.Empty);
             desk.Step(1.0 / hz, x, y);
             trace.Write(i);
-            trace.Write(desk.balls.Count);
-            foreach (var ball in desk.balls)
+            trace.Write(desk.Plane.Balls.Count);
+            foreach (var ball in desk.Plane.Balls)
                 RecordBall(trace, ball);
-            trace.Write(desk.fragments.Count);
-            foreach (var fragment in desk.fragments)
+            trace.Write(desk.Plane.Debris.Pieces.Count);
+            foreach (var fragment in desk.Plane.Debris.Pieces)
             {
                 RecordBall(trace, fragment);
                 trace.Write(fragment.volume);
             }
-            trace.Write(desk.SunX);
-            trace.Write(desk.SunY);
-            trace.Write(desk.gust);
-            trace.Write(desk.squall.Count);
-            trace.Write(desk.water.Generated);
-            trace.Write(desk.water.InTransit());
-            trace.Write(desk.water.West);
-            trace.Write(desk.water.East);
-            foreach (var value in desk.floor.snow)
+            trace.Write(desk.Sky.SunX);
+            trace.Write(desk.Sky.SunY);
+            trace.Write(desk.Sky.Gust);
+            trace.Write(desk.Snowfall.Squall.Count);
+            trace.Write(desk.Water.Generated);
+            trace.Write(desk.Water.InTransit());
+            trace.Write(desk.Water.West);
+            trace.Write(desk.Water.East);
+            foreach (var value in desk.Surfaces.Floor.snow)
                 trace.Write(value);
-            foreach (var value in desk.rim.snow)
+            foreach (var value in desk.Surfaces.Rim.snow)
                 trace.Write(value);
-            foreach (var edge in desk.edges)
+            foreach (var edge in desk.Surfaces.Edges)
             foreach (var value in edge.snow)
                 trace.Write(value);
         }
-        if (!picked || desk.water.Generated <= 0)
+        if (!picked || desk.Water.Generated <= 0)
             throw new Exception("incomplete 2D replay");
-        Console.WriteLine("PASS replay {0} Hz, {1} frames, {2} breaks", hz, 6 * hz, desk.breaks);
+        Console.WriteLine(
+            "PASS replay {0} Hz, {1} frames, {2} breaks",
+            hz,
+            6 * hz,
+            desk.Plane.Debris.Breaks
+        );
     }
 
     static void ReplayVolume(BinaryWriter trace, bool fast)
@@ -164,10 +169,10 @@ partial class Drift
         var settings = new Tuning();
         settings.Set("volume", 1);
         settings.Set("smooth3", fast ? 1 : 0);
-        var desk = new Drift(640, 404, settings) { Automatic = false };
+        var desk = new Drift(640, 404, settings) { Sky = { Automatic = false } };
         try
         {
-            desk.Track(new Rect(90, 270, 460, 93));
+            desk.Surfaces.Track(new Rect(90, 270, 460, 93));
             desk.Windows(
                 new List<Pane>
                 {
@@ -182,7 +187,7 @@ partial class Drift
                     point = new Point(130 + 10 * (i - 120), 122);
                 if (i == 145)
                 {
-                    var first = desk.fluid.Balls[0];
+                    var first = desk.VolumeView.Solver.Balls[0];
                     origin = new Point(first.x, first.y);
                     desk.Grab(desk.Hit(origin), origin);
                 }
@@ -196,14 +201,14 @@ partial class Drift
                 if (i == 164)
                     desk.StartSun();
                 TestVolumeFrame(desk, point.X, point.Y);
-                var frame = desk.fluid.Last;
+                var frame = desk.VolumeView.Solver.Last;
                 trace.Write(frame.steps);
                 trace.Write(frame.packed);
                 trace.Write(frame.water);
                 trace.Write(frame.snow);
                 trace.Write(frame.broken);
                 trace.Write(frame.balls);
-                foreach (var q in desk.fluid.Balls)
+                foreach (var q in desk.VolumeView.Solver.Balls)
                 {
                     trace.Write(q.x);
                     trace.Write(q.y);

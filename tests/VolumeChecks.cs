@@ -92,7 +92,7 @@ partial class Volume3
     }
 }
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     // Advance an isolated desktop through the real frame queue. No pointer
     // events are sent to the operating system by this test.
@@ -100,10 +100,10 @@ partial class Drift
     {
         desk.Step(.04, x, y);
         var timeout = System.Diagnostics.Stopwatch.StartNew();
-        while (!desk.fluid.Receive())
+        while (!desk.VolumeView.Solver.Receive())
         {
-            if (desk.fluid.Error != null || timeout.ElapsedMilliseconds > 4000)
-                throw new Exception("3D desktop frame: " + desk.fluid.Error);
+            if (desk.VolumeView.Solver.Error != null || timeout.ElapsedMilliseconds > 4000)
+                throw new Exception("3D desktop frame: " + desk.VolumeView.Solver.Error);
             Thread.Sleep(1);
         }
     }
@@ -121,10 +121,10 @@ partial class Drift
         if (config.Is("volume"))
             throw new Exception("unexpected 3D default");
         config.Set("volume", 1);
-        var desk = new Drift(640, 404, config) { Automatic = false };
+        var desk = new Drift(640, 404, config) { Sky = { Automatic = false } };
         try
         {
-            desk.Track(new Rect(90, 270, 460, 93));
+            desk.Surfaces.Track(new Rect(90, 270, 460, 93));
             desk.Windows(
                 new List<Pane>
                 {
@@ -134,21 +134,22 @@ partial class Drift
             for (int i = 0; i < 120; i++)
                 TestVolumeFrame(desk, -100, -100);
             if (
-                desk.fluid == null
-                || desk.fluid.Reduced != fast
-                || desk.fluid.Last.live < 150
-                || desk.fluid.Last.zmax - desk.fluid.Last.zmin < (fast ? 23 : 29)
+                desk.VolumeView.Solver == null
+                || desk.VolumeView.Solver.Reduced != fast
+                || desk.VolumeView.Solver.Last.live < 150
+                || desk.VolumeView.Solver.Last.zmax - desk.VolumeView.Solver.Last.zmin
+                    < (fast ? 23 : 29)
             )
                 throw new Exception("desktop particles");
             for (int i = 0; i < 25; i++)
                 TestVolumeFrame(desk, 130 + 10 * i, 122);
             if (
-                desk.fluid.Balls.Length != 1
-                || desk.fluid.Balls[0].x < 320
-                || desk.fluid.Balls[0].y > 126
+                desk.VolumeView.Solver.Balls.Length != 1
+                || desk.VolumeView.Solver.Balls[0].x < 320
+                || desk.VolumeView.Solver.Balls[0].y > 126
             )
                 throw new Exception("3D desktop swipe");
-            var q = desk.fluid.Balls[0];
+            var q = desk.VolumeView.Solver.Balls[0];
             var center = new Point(q.x, q.y);
             var hit = desk.Hit(center);
             if (hit == null || hit.spatial != q.key)
@@ -160,18 +161,22 @@ partial class Drift
                 desk.Drag(p, .04);
                 TestVolumeFrame(desk, p.X, p.Y);
             }
-            var reversed = desk.fluid.Balls[0];
+            var reversed = desk.VolumeView.Solver.Balls[0];
             desk.Release();
             TestVolumeFrame(desk, -100, -100);
-            if (reversed.x > q.x - 80 || reversed.vx >= -60 || desk.fluid.Balls[0].x >= reversed.x)
+            if (
+                reversed.x > q.x - 80
+                || reversed.vx >= -60
+                || desk.VolumeView.Solver.Balls[0].x >= reversed.x
+            )
                 throw new Exception("3D desktop drag and release");
             Console.WriteLine(
                 "PASS 3D desktop swipe, hit, reverse and coast, x={0:F1} -> {1:F1} -> {2:F1}",
                 q.x,
                 reversed.x,
-                desk.fluid.Balls[0].x
+                desk.VolumeView.Solver.Balls[0].x
             );
-            var previous = desk.fluid;
+            var previous = desk.VolumeView.Solver;
             config.Set("volume", 0);
             desk.Configure();
             desk.Step(.04, 42, 40);
@@ -180,9 +185,9 @@ partial class Drift
             config.Set("volume", 1);
             desk.Configure();
             desk.Step(.04, 42, 40);
-            if (!desk.InVolume || desk.fluid == previous)
+            if (!desk.InVolume || desk.VolumeView.Solver == previous)
                 throw new Exception("3D toggle");
-            previous = desk.fluid;
+            previous = desk.VolumeView.Solver;
             config.Set("volume", 0);
             desk.Configure();
             if (!previous.WaitStopped(4000))

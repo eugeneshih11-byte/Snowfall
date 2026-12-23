@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using static SnowPhysics;
 
-partial class Drift
+internal static partial class DesktopChecks
 {
     static void VerifyMotion()
     {
@@ -52,9 +52,9 @@ partial class Drift
                 x = 430,
                 y = 410,
                 r = 16,
-                bed = d.floor,
+                bed = d.Surfaces.Floor,
             };
-            d.balls.Add(q);
+            d.Plane.Balls.Add(q);
             input.Enable(true, 1);
             input.Tilt(sign * 29);
             for (int i = 0; i < 38; i++)
@@ -73,7 +73,10 @@ partial class Drift
             input.Enable(false, 1);
             d.options.Set("motion", 0);
             d.Configure();
-            if (d.world.Gravity.X != 0 || Math.Abs(d.world.Gravity.Y * Scale - Gravity) > .001)
+            if (
+                d.Plane.Bodies.World.Gravity.X != 0
+                || Math.Abs(d.Plane.Bodies.World.Gravity.Y * Scale - Gravity) > .001
+            )
                 throw new Exception("2D level reset");
         }
         var snow = new Drift(890, 452);
@@ -89,25 +92,25 @@ partial class Drift
         );
         for (int i = 0; i <= 320; i++)
         {
-            snow.edges[0].snow[i] = 12;
-            snow.floor.snow[i] = 8;
+            snow.Surfaces.Edges[0].snow[i] = 12;
+            snow.Surfaces.Floor.snow[i] = 8;
         }
-        double initial = snow.floor.Total() + snow.edges[0].Total();
+        double initial = snow.Surfaces.Floor.Total() + snow.Surfaces.Edges[0].Total();
         snow.Motion(new MotionFrame { down = 1, jolt = 1 });
-        if (snow.fragments.Count < 10)
+        if (snow.Plane.Debris.Pieces.Count < 10)
             throw new Exception("no lofted snow");
-        int count = snow.fragments.Count;
+        int count = snow.Plane.Debris.Pieces.Count;
         for (int i = 0; i < 160; i++)
         {
             snow.Motion(MotionFrame.Level);
             snow.Step(.016, -999, -999);
-            double now = snow.floor.Total() + snow.edges[0].Total();
-            foreach (var piece in snow.fragments)
+            double now = snow.Surfaces.Floor.Total() + snow.Surfaces.Edges[0].Total();
+            foreach (var piece in snow.Plane.Debris.Pieces)
                 now += piece.volume;
             if (Math.Abs(now - initial) > .005)
                 throw new Exception("shake lost mass " + (now - initial));
         }
-        if (snow.fragments.Count != 0)
+        if (snow.Plane.Debris.Pieces.Count != 0)
             throw new Exception("mid-air debris");
         Console.WriteLine(
             "PASS 2D tilt both ways, spin and single pulse, {0} fragments landed with snow conserved",
@@ -149,8 +152,8 @@ partial class Drift
                 new Pane { id = (IntPtr)57, bounds = new Rect(10, 375, 1170, 88) },
             };
             d.Windows(list, pane.id, 1);
-            SnowSurface upper = d.windows[pane.id],
-                lower = d.windows[(IntPtr)57];
+            SnowSurface upper = d.Surfaces.WindowsByHandle[pane.id],
+                lower = d.Surfaces.WindowsByHandle[(IntPtr)57];
             for (int i = 90; i < 230; i++)
             {
                 upper.snow[i] = 10;
@@ -177,10 +180,10 @@ partial class Drift
                 r = 16,
                 bed = lower,
             };
-            d.balls.Add(q);
-            d.balls.Add(h);
-            d.held = h;
-            d.balls.Add(other);
+            d.Plane.Balls.Add(q);
+            d.Plane.Balls.Add(h);
+            d.Plane.Gesture.Held = h;
+            d.Plane.Balls.Add(other);
             double before = upper.Total() + lower.Total(),
                 saved = lower.Total();
             int n = 0;
@@ -190,7 +193,7 @@ partial class Drift
                 d.Windows(list, pane.id, 1 + .045 * (++n));
             }
             if (
-                d.fragments.Count < 5
+                d.Plane.Debris.Pieces.Count < 5
                 || q.bed != null
                 || q.castFrom != upper
                 || q.body.LinearVelocity.X * sign * Scale < 145
@@ -200,14 +203,14 @@ partial class Drift
             )
                 throw new Exception("fling scope");
             double after = upper.Total() + lower.Total();
-            foreach (var p in d.fragments)
+            foreach (var p in d.Plane.Debris.Pieces)
                 after += p.volume;
             if (Math.Abs(before - after) > .005)
                 throw new Exception("fling mass");
-            d.held = null;
-            d.balls.Remove(h);
-            d.balls.Remove(other);
-            d.shatter = 5;
+            d.Plane.Gesture.Held = null;
+            d.Plane.Balls.Remove(h);
+            d.Plane.Balls.Remove(other);
+            d.Plane.Contacts.Strength = 5;
             bool landed = false;
             for (int j = 0; j < 100; j++)
             {
