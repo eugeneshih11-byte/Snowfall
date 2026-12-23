@@ -154,7 +154,7 @@ internal static class ReplayChecks
             foreach (var value in edge.snow)
                 trace.Write(value);
         }
-        if (!picked || desk.Water.Generated <= 0)
+        if (!picked || desk.Plane.Debris.Breaks == 0 || desk.Water.Generated <= 0)
             throw new Exception("incomplete 2D replay");
         Console.WriteLine(
             "PASS replay {0} Hz, {1} frames, {2} breaks",
@@ -187,6 +187,8 @@ internal static class ReplayChecks
                     point = new Point(130 + 10 * (i - 120), 122);
                 if (i == 145)
                 {
+                    if (desk.VolumeView.Solver.Balls.Length == 0)
+                        throw new Exception("no 3D ball after first stroke");
                     var first = desk.VolumeView.Solver.Balls[0];
                     origin = new Point(first.x, first.y);
                     desk.Grab(desk.Hit(origin), origin);

@@ -24,12 +24,34 @@ dotnet csharpier --check src tests
 
 跨機和手機測試使用本機回送。驗收實機網路時，請用兩台裝置實際配對、各試丟一球，核對雙向收件，再中斷重連。手機瀏覽器的體感授權和桌面硬體效能也要另行確認。
 
+## 比對手感
+
+先在修改前執行 `.\Build.ps1 -Test`，再儲存五組固定輸入的結果。
+
+```powershell
+.\tests\bin\Release\net48\Snowfall.Tests.exe --replay .\validation\before
+```
+
+修改後重新建置並執行相同輸入，保留原始浮點數值做比對。
+
+```powershell
+.\Build.ps1 -Test
+.\tests\bin\Release\net48\Snowfall.Tests.exe --replay .\validation\after
+.\tools\Compare-Replay.ps1 -Baseline .\validation\before -Candidate .\validation\after
+```
+
+- 2D 分別以 24、60、120 Hz 取樣六秒，包含滾球、偏心抓取、拋出、暴風雪、搖動、窗沿移動、接球和日照。記錄雪球和碎片的狀態、雪面高度及融水收支。
+- 3D 在流暢與自訂兩種模式各跑 180 幀。每幀等求解器完成，再記錄雪球的位置、速度、半徑及粒子統計。
+- 需要精確重現時，兩次執行請使用同一台電腦、相同執行環境和相同原生建置設定。跨硬體的浮點運算可能略有差異。這些記錄不涵蓋螢幕更新延遲、網路延遲或使用者主觀感受。
+
 ## 程式結構
 
 - `src/Snowfall.csproj` 只編譯產品。兩個專案共用 `Desktop.props` 的目標平台、來源清單和內嵌資源設定。版本只在 `src/Boot.cs` 指定，控制中心從組件讀取。
 - `src/Desktop` 處理工作區、滑鼠、窗沿和工作列預覽。視窗按遮擋順序交給 `WindowSurfaces`，由它決定露出的窗沿和移除的支撐面。
-- `src/Simulation` 以 `Drift` 協調每一幀。`SnowSurface` 透過 `ISurfaceMotion` 和 `ISnowWeather` 取得運動與天氣，`RollingContact` 計算接觸力，`Meltwater` 管理水量和排水，`Volume3` 串接 `native` 的三維求解器。
-- `src/Rendering` 繪製雪面和雪球。`src/Controls` 包含控制中心和三維試驗場。`Tuning` 定義設定值、預設值和範圍。
+- `Drift` 組裝桌面元件、分派輸入並推進每一幀。`SurfaceSet` 保存雪面與遮擋範圍，`WeatherCycle` 管理日照和風暴，`Precipitation` 推進會改變積雪的雪花。`SkyRenderer` 的飛雪使用獨立亂數來源。
+- `SnowGesture` 和 `VolumeScene` 實作 `ISnowballPointer`，負責兩種模式的選取、抓取、拖曳與放手。`VolumeScene` 也管理三維求解器 `Volume3`、窗沿編號和畫面更新。
+- `PlanarScene` 每幀取樣一次滑鼠，以固定 180 Hz 執行物理步進。`BodyWorld` 管理 Aether 剛體和地形，`RollingContact` 計算接觸力，`ContactRules` 記錄碰撞，在求解器解鎖並處理傳球、碎裂後才執行融合。`SnowDebris` 將碎片體積送回雪面，`Meltwater` 管理融水與排水。
+- `src/Rendering` 的 `SceneRenderer` 安排各層畫面與裁切範圍，`SnowRenderer` 繪製雪面和雪球。`src/Controls` 包含控制中心和三維試驗場。`Tuning` 定義設定值、預設值和範圍。
 - 兩套求解器只依賴 `ISnowballTransport` 的接收、送出和出口方向。`SnowLink` 處理電腦配對，`PhoneLink` 管理手機工作階段，`PhoneClients` 限制同時處理的連線並隔離單一連線的錯誤。手機頁面在 `phone/index.html`。
 - `tests/Snowfall.Tests.csproj` 連結相同產品原始碼，讓既有情境能檢查模擬內部狀態，測試輔助方法只出現在測試組件。`DistributionChecks` 另載入實際發行檔，檢查內嵌資源和測試程式隔離。正式發行包不含測試程式。
 

@@ -28,6 +28,8 @@ jobs:
         run: dotnet csharpier --check src tests
       - name: Verify native solver, desktop scenarios and release executable
         run: ./Build.ps1 -NativeTest -Test
+      - name: Replay desktop gestures and both volume modes
+        run: ./tests/bin/Release/net48/Snowfall.Tests.exe --replay ./validation/replays
       - name: Check the portable ZIP and its extracted executable
         run: |
           ./tools/Pack.ps1 -Destination ./validation/Snowfall.zip

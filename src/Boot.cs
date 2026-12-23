@@ -1,8 +1,8 @@
 using System;
 using System.IO;
 
-[assembly: System.Reflection.AssemblyVersion("18.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("18.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("18.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("18.1.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 
 // The Physics2D library is an embedded, unmodified NuGet binary.
