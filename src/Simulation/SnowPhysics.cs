@@ -22,6 +22,15 @@ using A=System.Windows.Automation;
 
 internal static class SnowPhysics {
     internal static int serial;
+    internal const double SunRadius=13;
+    // Measure the edge-to-edge distance in screen space. Passing directly
+    // below the sun near the taskbar should only cause the normal thaw.
+    internal static double DirectHeat(Orb q,SolarPath solar){
+        double dx=q.x-solar.position.X,dy=q.y-solar.position.Y;
+        double gap=Math.Sqrt(dx*dx+dy*dy)-q.r-SunRadius;
+        double exposure=1-Ease(gap/104);
+        return exposure*exposure;
+    }
     // Aether runs in metres with Y increasing down the desktop. WPF uses DIPs.
     internal const double Scale=45;
     internal const double FixedDt=1.0/180;

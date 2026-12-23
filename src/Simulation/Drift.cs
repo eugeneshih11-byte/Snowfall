@@ -39,6 +39,7 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
     void ISnowWeather.MeltOn(Shelf shelf,double x,double amount)=>water.MeltOn(shelf,x,amount);
 
     readonly Meltwater water;
+    readonly SnowRenderer renderer;
     public double OutletHeight {get=>water.OutletHeight;set=>water.OutletHeight=value;}
     internal readonly Tuning options;
     double gravityScale=1,resistance=1,shatter=1,fallSpeed=1,flakeSize=1,settleRate=1;
@@ -415,7 +416,7 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
                 if(q.age>90)q.r-=dt*1.2;
             }
             if(sun>0){
-                double direct=DirectHeat(q);
+                double direct=DirectHeat(q,solar);
                 q.r-=dt*thaw*(sun*(1.94+2.1*Warmth(q.x)+24*heatScale*direct)+8*LowSun(q.x,q.y));
                 q.loose*=Math.Exp(-dt*sun*thaw*(2+8*heatScale*direct));
             }
@@ -442,7 +443,7 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
             if(!active)continue;
             q.support=null;q.shock=0;q.wallIn=0;q.route=0;
             if(allowWater)water.WaterForce(q);
-            ApplyRolling(q);
+            RollingContact.Apply(q,q==held,q==driven&&q.bed==sweptBed,drive,handX,handDirection,resistance,gravityScale,motion);
         }
         for(int i=0;i<fragments.Count;i++){
             var f=fragments[i];Fit(f);f.support=null;
@@ -469,12 +470,12 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
                 if(q==swept)swept=null;
                 balls.RemoveAt(i);Detach(q);continue;
             }
-            if(q.wallIn!=0&&WallFracture(q)){
+            if(q.wallIn!=0&&RollingContact.WallFracture(q,shatter)){
                 Burst(q,Math.Abs(q.wallIn),Math.Sign(q.wallIn));continue;
             }
             if(q==held)continue;
             if(q.shock>0){Burst(q,q.shock);continue;}
-            FinishRolling(q,before);
+            RollingContact.Finish(q,before,q==driven,maxRadius);
         }
         foreach(var pair in joins)Fuse(pair.a,pair.b);
     }
@@ -526,14 +527,6 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
             fragments.Add(piece);
         }
     }
-    void DrawFragments(DrawingContext g){
-        foreach(var f in fragments){
-            double x=f.x,y=f.y,r=f.r;
-            double dx=r*.42*Math.Cos(f.angle),dy=r*.42*Math.Sin(f.angle);
-            g.DrawEllipse(powder,null,new Point(x-dx*.45,y-dy*.45),r*.83,r*.84);
-            g.DrawEllipse(powder,null,new Point(x+dx,y+dy),r*.71,r*.68);
-        }
-    }
     bool InSnow(Shelf s,double x,double y){
         if(!s.Open(x)||y>s.y+2)return false;
         double surface=Surface(s,x,0);
@@ -579,7 +572,7 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
     }
     // Sunlight replaces all sources of precipitation. A visible wave of
     // thaw moves with the sun, and a shaded area still receives diffuse light.
-    const double Day=21,SunRadius=13;
+    const double Day=21;
     double calm=5,sunAge=1000,sun,untilSun=double.PositiveInfinity;
     SolarPath solar;
     double SunX{get{return solar.position.X;}}
@@ -598,28 +591,11 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
         double t=(x-SunX)/Math.Max(118,w*.21);
         return 1/(1+t*t*1.55);
     }
-    // Measure the edge-to-edge distance in screen space. Passing directly
-    // below the sun near the taskbar should only cause the normal thaw.
-    double DirectHeat(Orb q){
-        double dx=q.x-SunX,dy=q.y-SunY;
-        double gap=Math.Sqrt(dx*dx+dy*dy)-q.r-SunRadius;
-        double exposure=1-Ease(gap/104);
-        return exposure*exposure;
-    }
     public void StartSun(){
         if(!allowSun)return;
         stormAge=99;untilSun=double.PositiveInfinity;focusDelay=-1;
         gust=emit=0;squall.Clear();sunAge=0;UpdateSun();nextWeather=dayLength+calm;
     }
-    static Brush Glow(){
-        var gradient=new RadialGradientBrush();
-        gradient.GradientStops.Add(new GradientStop(Color.FromArgb(174,255,230,142),0));
-        gradient.GradientStops.Add(new GradientStop(Color.FromArgb(85,255,185,59),.24));
-        gradient.GradientStops.Add(new GradientStop(Color.FromArgb(24,255,163,53),.51));
-        gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,161,54),1));
-        gradient.Freeze();return gradient;
-    }
-    static readonly Brush glow=Glow();
 
 
     public bool Automatic=true;
@@ -791,105 +767,10 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
             g.DrawEllipse(f.ink,null,new Point(f.x-slant*r*.9,f.y-r*.8),r*.44,r*.56);
         }
     }
-    class Flake { public double x,y,r,v,t,age; public Brush ink; }
     readonly Random random=new Random(125);
     readonly Flake[] flakes=new Flake[240];
 
 
-    static Brush Grain(){
-        var rng=new Random(43);
-        byte[] pixels=new byte[128*128*4];
-        for(int i=0;i<pixels.Length;i+=4){
-            int v=232+rng.Next(-8,9)+rng.Next(-4,5);
-            if(rng.Next(23)==0)v-=12;
-            pixels[i]=(byte)(v+2);pixels[i+1]=(byte)v;pixels[i+2]=(byte)v;pixels[i+3]=255;
-        }
-        var bitmap=BitmapSource.Create(128,128,96,96,PixelFormats.Bgra32,null,pixels,512);
-        bitmap.Freeze();
-        var texture=new ImageBrush(bitmap){ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,98,98),TileMode=TileMode.Tile};
-        texture.Freeze();return texture;
-    }
-    readonly Brush powder=Grain();
-    // Soft packing marks travel with the snow. Diffuse illumination and
-    // contact shadows stay in the scene as the material turns underneath.
-    static Brush PackedSnow(){
-        const int n=144;
-        var rng=new Random(94);
-        var pixels=new byte[n*n*4];
-        for(int j=0;j<n;j++)for(int i=0;i<n;i++){
-            double x=2.0*i/n-1,y=2.0*j/n-1;
-            double bend=y+.14*Math.Sin(4*x+.6)+.032*Math.Sin(17*x+4*y)+.016*Math.Cos(36*x);
-            double fold=bend+.27-.2*x*x+.09*x;
-            double mottling=6.4*Math.Sin(8*y+x*4)+4*Math.Cos(x*12-9*y)+3*Math.Sin(21*x+y*19)+3*Math.Cos(25*bend);
-            double tone=235+mottling-21*Math.Exp(-fold*fold*78)+12*Math.Exp(-(fold-.12)*(fold-.12)*123)
-                +rng.Next(-11,12)+rng.Next(-8,9);
-            int k=(i+n*j)*4;
-            pixels[k]=(byte)Limit(tone+6,0,255);pixels[k+1]=(byte)Limit(tone+1,0,255);
-            pixels[k+2]=(byte)Limit(tone-2,0,255);pixels[k+3]=255;
-        }
-        var bitmap=BitmapSource.Create(n,n,96,96,PixelFormats.Bgra32,null,pixels,n*4);
-        bitmap.Freeze();var b=new ImageBrush(bitmap);b.Freeze();return b;
-    }
-    static Brush SnowLight(){
-        var b=new RadialGradientBrush{GradientOrigin=new Point(.28,.18),Center=new Point(.37,.29),RadiusX=.69,RadiusY=.71};
-        b.GradientStops.Add(new GradientStop(Color.FromArgb(169,255,255,254),0));
-        b.GradientStops.Add(new GradientStop(Color.FromArgb(47,254,254,253),.5));
-        b.GradientStops.Add(new GradientStop(Color.FromArgb(56,115,133,155),.88));
-        b.GradientStops.Add(new GradientStop(Color.FromArgb(90,106,124,149),1));
-        b.Freeze();return b;
-    }
-    static readonly Brush packedSnow=PackedSnow(),light=SnowLight();
-    static readonly Brush contactShade=new RadialGradientBrush(Color.FromArgb(95,51,72,97),Color.FromArgb(0,86,117,141));
-    void Lump(DrawingContext g,Orb q){
-        double k=q.blend*q.blend*(3-2*q.blend);
-        double r=q.r-(q.r-q.oldR)*k,rest=q.bed==null?0:q.load;
-        if(q.joining!=null){
-            var small=q.joining;
-            g.PushTransform(new TranslateTransform(q.x+k*q.joinX,q.y+k*q.joinY+q.r-r));
-            g.PushTransform(new ScaleTransform(Math.Sqrt(k),Math.Sqrt(k)));
-            g.PushTransform(new TranslateTransform(-small.x,-small.y));
-            Lump(g,small);g.Pop();g.Pop();g.Pop();
-        }
-        double squash=q.press+.021*rest;
-        double ry=r*(1-squash),rx=r*(1+squash*.72);
-        double y=q.y+(q.r-r)*rest+r*(squash+.039*rest),seed=q.seed;
-        var shape=new StreamGeometry();
-        using(var c=shape.Open()){
-            for(int i=0;i<56;i++){
-                double a=i*Math.PI/28,t=a-q.angle+seed;
-                double rough=1+.028*Math.Sin(3*t)+.017*Math.Sin(5*t+seed)+.011*Math.Cos(8*t-1)+.005*Math.Sin(13*t+2*seed);
-                double dy=Math.Sin(a)*rough;
-                if(dy>.75)dy-=rest*.022*Math.Pow((dy-.75)*4,2);
-                var p=new Point(rx*Math.Cos(a)*rough,ry*dy);
-                if(i==0)c.BeginFigure(p,true,true);else c.LineTo(p,true,false);
-            }
-        }
-        shape.Freeze();
-        g.PushTransform(new TranslateTransform(q.x,y));
-        g.PushClip(shape);
-        g.PushTransform(new RotateTransform(q.angle*180/Math.PI+seed*39));
-        g.DrawRectangle(packedSnow,null,new Rect(-r*1.23,-r*1.23,r*2.46,r*2.46));
-        g.Pop();g.Pop();
-        g.DrawGeometry(light,null,shape);
-        if(sun>.02){
-            var lightDir=new Vector(SunX-q.x,SunY-y);
-            if(lightDir.LengthSquared>1)lightDir.Normalize();
-            g.PushClip(shape);g.PushOpacity(solar.visibility);
-            g.DrawEllipse(SolarLight.Get(solar.low).snow,null,new Point(lightDir.X*r,lightDir.Y*r),r*1.85,r*1.85);
-            g.Pop();g.Pop();
-            double heat=sun*DirectHeat(q);
-            if(heat>.01){
-                // A warm patch follows the sun-facing side of the snow.
-                g.PushClip(shape);
-                g.PushOpacity(heat*.88);
-                var hot=new Point(SunX-q.x,SunY-y);
-                double span=r+SunRadius+26;
-                g.DrawEllipse(glow,null,hot,span,span);
-                g.Pop();g.Pop();
-            }
-        }
-        g.Pop();
-    }
 
     double w,h,last=-1000,ly=-1000,phase;
     public int Count=84;
@@ -904,6 +785,7 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
         floor=new Shelf(w,h){ground=true};
         layout=new WindowSurfaces(w,h,this,span=>Adjust(new Shelf(span,0)),FlingWindow);
         water=new Meltwater(w,h,options,floor,edges,balls,Shown,()=>visible?rim:null,()=>motion);
+        renderer=new SnowRenderer(w,flakes,balls,Shown,water);
         SetupWorld();Configure();
 
         var more=new Random(7614);
@@ -962,71 +844,6 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
     }
     // Small wind-blown grains appear near a new ledge, settle into its surface
     // and taper off once a continuous bank has formed.
-    void Flurry(DrawingContext g,Shelf s){
-        if(s.y<20||s.time>16||sunAge<dayLength||settleRate<=0)return;
-        int n=(int)Math.Min(52,s.w/(s.preview?10:18));
-        for(int k=0;k<n;k++){
-            double offset=(k*.61803398875)%1;
-            double speed=.63+(k*1.41421%1)*.7;
-            double t=s.time*speed+offset,cycle=Math.Floor(t);
-            if(cycle<1)continue;
-            t-=cycle;
-            double px=s.x+s.w*((k*.73879+cycle*.38197)%1)+5*Math.Sin(k+t*3.7);
-            if(!s.Open(px))continue;
-            int i=(int)Limit((px-s.x)*320/s.w,0,320);
-            double r=(.7+.59*(k%3))*(1-Math.Min(1,s.time/16))*Math.Min(1,t*4);
-            if(r<.12)continue;
-            g.DrawEllipse(flakes[(k*13)%flakes.Length].ink,null,new Point(px,s.y-Smooth(s,i)-(1-t)*(23+12*(k%3))),r*.72,r);
-        }
-    }
-    static readonly Brush bankLight=BankLighting();
-    static Brush BankLighting(){
-        var brush=new LinearGradientBrush();
-        brush.StartPoint=new Point(.5,0);brush.EndPoint=new Point(.5,1);
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(135,255,255,255),0));
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(48,254,253,251),.42));
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(23,198,207,220),.76));
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(57,134,145,162),1));
-        brush.Freeze();return brush;
-    }
-    static readonly Pen crest=new Pen(Paint(110,255,255,255),.65);
-    void ShelfArt(DrawingContext g,Shelf s){
-        var snow=new StreamGeometry();
-        double[] surface=s.render;
-        for(int i=0;i<=320;i++)surface[i]=Smooth(s,i);
-        bool roof=s.y<=10;
-        double high=0;
-        using(var c=snow.Open()){
-            for(int i=0;i<=320;i++){
-                double edge=Math.Min(i,320-i)*s.w/320;
-                double a=s==floor?1:Math.Min(1,edge/Math.Max(10,surface[i]*1.5));
-                double taper=Math.Sqrt(a*(2-a));
-                double grain=Math.Min(1,surface[i]/6)*s.fine[i];
-                double depth=Limit(taper*(surface[i]+grain),0,s.Ceiling);
-                high=Math.Max(high,depth);
-                double u=s.x+i*s.w/320;
-                double top=roof?0:s.y-depth;
-                double sag=depth/(depth+5)*s.fringe[i];
-                s.bottom[i]=roof?Math.Max(0,depth+sag*.56-.8):s.y+(s==floor?0:sag);
-                if(i==0)c.BeginFigure(new Point(u,top),true,true);
-                else c.LineTo(new Point(u,top),depth>1.3&&!roof,true);
-            }
-            for(int i=320;i>=0;i--)c.LineTo(new Point(s.x+i*s.w/320,s.bottom[i]),false,true);
-        }
-        snow.Freeze();
-        if(high>.03){
-            g.DrawGeometry(powder,null,snow);
-            g.DrawGeometry(bankLight,high>2?crest:null,snow);
-            if(s==floor)water.WetSnow(g,snow);
-            SunOnBank(g,s,snow);
-            foreach(var q in balls)if(q.bed==s&&q.load>.08&&Shown(q)){
-                g.PushClip(snow);g.PushOpacity(q.load);
-                g.DrawEllipse(contactShade,null,new Point(q.x,Surface(s,q.x,0)),q.r*.85,q.r*.21);
-                g.Pop();g.Pop();
-            }
-        }
-        Flurry(g,s);
-    }
     public Geometry panelMask;
     protected override void OnRender(DrawingContext g){
         if(OutletHeight>0)g.PushClip(new RectangleGeometry(new Rect(0,0,w,h)));
@@ -1041,111 +858,28 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
         DrawWeather(g);
         }
         if(InVolume){Render3(g);return;}
+        renderer.BeginFrame(solar,allowSun&&sunAge<dayLength,settleRate);
         if(allowWater)water.DrawWater(g);
         foreach(var q in balls){
             if(!Shown(q)||q.bed==null)continue;
-            Lump(g,q);
+            renderer.Lump(g,q);
         }
         if(panelMask!=null)g.Pop();
-        foreach(var q in balls)if(q.bed==null)Lump(g,q);
-        DrawFragments(g);
+        foreach(var q in balls)if(q.bed==null)renderer.Lump(g,q);
+        renderer.DrawFragments(g,fragments);
         if(panelMask!=null)g.PushClip(panelMask);
         if(allowWater)water.DrawPools(g,solar,sunAge<dayLength);
         foreach(var s in edges)foreach(var part in s.pieces){
-            g.PushClip(new RectangleGeometry(part));ShelfArt(g,s);g.Pop();
+            g.PushClip(new RectangleGeometry(part));renderer.ShelfArt(g,s);g.Pop();
         }
-        ShelfArt(g,floor);if(visible){
-            if(rim.pieces==null)ShelfArt(g,rim);
-            else foreach(var part in rim.pieces){g.PushClip(new RectangleGeometry(part));ShelfArt(g,rim);g.Pop();}
+        renderer.ShelfArt(g,floor);if(visible){
+            if(rim.pieces==null)renderer.ShelfArt(g,rim);
+            else foreach(var part in rim.pieces){g.PushClip(new RectangleGeometry(part));renderer.ShelfArt(g,rim);g.Pop();}
         }
         if(panelMask!=null)g.Pop();
         if(OutletHeight>0){g.Pop();if(allowWater)water.DrawOutlets(g);}
     }
 
-    // Compare the resolved change in wall-normal velocity, using a fixed
-    // contact interval, independent of UI refresh rate. A glancing pass
-    // keeps most of its tangential velocity and should not fracture.
-    bool WallFracture(Orb q){
-        double normalLoss=Math.Max(0,Math.Abs(q.wallIn)-Math.Sign(q.wallIn)*q.v);
-        double braking=normalLoss/FixedDt;
-        double strength=shatter*.92*CriticalSpeed(Radius(q.Mass),0)/FixedDt;
-        if(braking>=strength)return true;
-        q.press=Math.Max(q.press,Math.Min(.11,normalLoss*.00019));
-        return false;
-    }
-    bool CloseToSnow(Orb q,Shelf bed){
-        double gap=double.MaxValue;
-        for(int j=-3;j<=3;j++){
-            double offset=j*q.r*.25,x=q.x+offset;
-            if(!bed.Open(x))continue;
-            gap=Math.Min(gap,Surface(bed,x,0)-q.y-Math.Sqrt(q.r*q.r-offset*offset));
-        }
-        return gap<=2.25;
-    }
-    void ApplyRolling(Orb q){
-        var b=q.body;
-        b.LinearDamping=.025f;b.AngularDamping=.18f;
-        if(q==held||q.bed==null||!q.bed.Open(q.x))return;
-        bool roof=q.bed.y<=10;
-        bool pushing=q==driven&&q.bed==sweptBed;
-        // At the upper screen boundary the visible strip is only a lip.
-        // Gravity always acts. Allow a brief horizontal sweep through it.
-        if(roof){
-            if(pushing&&q.y<q.bed.y){
-                double force=Limit((drive-q.v)*30,-5800,5800);
-                b.ApplyForce(Vec(force*b.Mass,0),b.Position+Vec(0,-q.r*.5));
-            }
-            return;
-        }
-        double tx=q.tangentX,ty=q.tangentY;
-        double v=(b.LinearVelocity.X*tx+b.LinearVelocity.Y*ty)*Scale;
-        double r=Math.Max(1,q.fitted);
-        // Static friction acts at the contact patch. Bound the correction
-        // by the available shear force, preserving skids on sudden reversals.
-        double slip=v-r*b.AngularVelocity;
-        double inverse=1/b.Mass+(r/Scale)*(r/Scale)/Math.Max(1e-10,b.Inertia);
-        double cap=b.Mass*Gravity*gravityScale*motion.down*FixedDt*(pushing?1.45:.94);
-        double impulse=Limit(-slip/inverse,-cap,cap);
-        b.ApplyLinearImpulse(Vec(impulse*tx,impulse*ty),b.Position+Vec(-ty*r,tx*r));
-        double accel=0;
-        if(pushing){
-            // A compliant push only acts in the direction of the stroke.
-            // A heavier ball takes longer to catch up to the same hand.
-            double strain=(handX-q.x)*tx+handDirection*Math.Min(8,r*.26);
-            double demand=strain*295+(drive-v)*28;
-            double max=(8400+11000*Ease((Math.Abs(drive)-410)/360)*Ease((16-r)/12))/(1+Math.Pow(q.r/34,2));
-            accel=handDirection*Limit(handDirection*demand,0,max);
-        }
-        double drag=(pushing?36:125)+Math.Abs(v)*(pushing?.3:1.35)+.00175*v*v;
-        double potential=v+FixedDt*(accel+Gravity*gravityScale*(motion.down*ty+motion.side*tx));
-        accel-=Limit(potential/FixedDt,-drag*resistance,drag*resistance);
-        // Put the pushing force above centre according to the actual moment
-        // of inertia instead of overwriting the solver's angular velocity.
-        double arm=b.Inertia*Scale*Scale/(b.Mass*r);
-        double pressure=pushing?Math.Min(4400,Math.Max(0,-q.u*46)+.12*Math.Abs(accel)):0;
-        b.ApplyForce(Vec(accel*b.Mass,pressure*b.Mass),b.Position+Vec(0,-arm));
-    }
-    void FinishRolling(Orb q,double before){
-        Shelf bed=q.support;
-        bool contact=bed!=null&&(bed==floor||bed.Open(q.x));
-        if(contact){q.bed=bed;q.free=0;q.castFrom=null;}
-        else{
-            q.free+=FixedDt;
-            bed=q.bed;
-            if(bed!=null){
-                bool inSnow=bed.y<=10 ? q.y<bed.y && q.free<.095 :
-                    (bed==floor||Surface(bed,q.x,0)>=2*q.r)&&CloseToSnow(q,bed);
-                if(!inSnow||!bed.Open(q.x))q.bed=null;
-            }
-        }
-        q.load+=((q.bed==null?0:1)-q.load)*(1-Math.Exp(-FixedDt/.042));
-        if(q.bed==null||q.r>=maxRadius||Math.Abs(q.x-before)<.003)return;
-        if(q==driven||Math.Abs(q.v)>23){
-            double end=q.x;
-            q.x=before;
-            q.bed.Gather(q,end);
-        }
-    }
 
     Volume3 fluid;
     bool enableDesktop;
@@ -1315,17 +1049,6 @@ partial class Drift : FrameworkElement, ISurfaceMotion, ISnowWeather {
     public double DayProgress{get{return allowSun&&sunAge<dayLength?sunAge/dayLength:-1;}}
     void Sunlight(DrawingContext g){
         if(allowSun&&sunAge<dayLength)SolarLight.Get(solar.low).Paint(g,solar,SunRadius);
-    }
-    void SunOnBank(DrawingContext g,Shelf shelf,Geometry bank){
-        if(sunAge>=dayLength||solar.visibility<=0)return;
-        double radius=Math.Max(142,w*(.23+.09*solar.low));
-        if(shelf.x>SunX+radius||shelf.x+shelf.w<SunX-radius)return;
-        // Clip the light to real snow. The bank occludes the lower edge of
-        // the rising sun and has a soft moving highlight underneath it.
-        g.PushClip(bank);
-        g.PushOpacity(solar.visibility);
-        g.DrawEllipse(SolarLight.Get(solar.low).snow,null,new Point(SunX,shelf.y),radius,145);
-        g.Pop();g.Pop();
     }
 
     Shelf flung;
