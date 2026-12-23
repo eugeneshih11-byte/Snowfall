@@ -26,10 +26,28 @@ jobs:
         run: dotnet tool restore
       - name: Check C# formatting
         run: dotnet csharpier --check src tests
+      # The reference must never be built from the PR or the moving main branch.
+      - name: Check out the immutable v18.1.0 reference
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: eugeneshih11-byte/Snowfall
+          ref: 55f80b72b4f2a913ceb8d494625f587f1bc1aea6
+          path: validation/reference
+          persist-credentials: false
+      - name: Build and replay the old revision on this runner
+        working-directory: validation/reference
+        run: |
+          ./Build.ps1 -Test
+          ./tests/bin/Release/net48/Snowfall.Tests.exe --replay ./validation/frozen
+          if ($LASTEXITCODE) { throw 'Reference replay failed' }
       - name: Verify native solver, desktop scenarios and release executable
         run: ./Build.ps1 -NativeTest -Test
       - name: Replay desktop gestures and both volume modes
         run: ./tests/bin/Release/net48/Snowfall.Tests.exe --replay ./validation/replays
+      - name: Compare all five traces to v18.1.0
+        run: |
+          ./tools/Compare-Replay.ps1 -Candidate ./validation/reference/validation/frozen
+          ./tools/Compare-Replay.ps1 -Baseline ./validation/reference/validation/frozen -Candidate ./validation/replays
       - name: Check the portable ZIP and its extracted executable
         run: |
           ./tools/Pack.ps1 -Destination ./validation/Snowfall.zip
