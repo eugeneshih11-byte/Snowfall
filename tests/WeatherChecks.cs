@@ -1,3 +1,5 @@
+using static SnowPhysics;
+using static DrawingTools;
 using System;
 using B=nkast.Aether.Physics2D.Dynamics;
 using Common=nkast.Aether.Physics2D.Common;
@@ -43,8 +45,8 @@ partial class Drift {
             if((field.focusDelay>0)!=t.Is("storm"))throw new Exception("target storm");
             field.StormHere();field.Weather(.25,150,170);
             if((field.gust>0)!=t.Is("storm"))throw new Exception("manual gust");
-            field.MeltOn(field.floor,217,1234);
-            if((field.InTransit()>0)!=t.Is("water"))throw new Exception("water enabled");
+            field.water.MeltOn(field.floor,217,1234);
+            if((field.water.InTransit()>0)!=t.Is("water"))throw new Exception("water enabled");
             var f=Volume3.Settings(t);
             if(f.noSun!=1-t["sun"]||f.noWater!=1-t["water"]||f.noStorm!=1-t["storm"])
                 throw new Exception("3D weather propagation");
@@ -56,21 +58,21 @@ partial class Drift {
         d.TargetStorm();d.options.Set("storm",0);d.Configure();
         if(d.gust!=0||d.squall.Count!=0||d.focusDelay>=0)throw new Exception("cancel wind");
         d.StartSun();d.Weather(3,0,0);
-        d.MeltOn(d.floor,307,10000);d.MeltOrb(new Orb{x=140,y=82,r=17},4880);d.Flow(.02);
+        d.water.MeltOn(d.floor,307,10000);d.water.MeltOrb(new Orb{x=140,y=82,r=17},4880);d.water.Flow(.02);
         d.floor.snow[180]=13;
         var ball=new Orb{x=d.SunX,y=d.SunY,r=25};d.balls.Add(ball);d.Grab(ball,new Point(ball.x,ball.y));
-        if(d.InTransit()<5000||d.drops.Count==0)throw new Exception("wet fixture");
+        if(d.water.InTransit()<5000||d.water.DropCount==0)throw new Exception("wet fixture");
         d.options.Set("water",0);d.Configure();
-        if(d.InTransit()!=0||d.generated!=0||d.floor.snow[180]!=13||d.held!=ball)throw new Exception("dry toggle");
+        if(d.water.InTransit()!=0||d.water.Generated!=0||d.floor.snow[180]!=13||d.held!=ball)throw new Exception("dry toggle");
         for(int i=0;i<8;i++)d.Step(.02,ball.x,ball.y);
-        if(d.floor.snow[180]>=13||ball.r>=25||d.generated!=0||d.InTransit()!=0)throw new Exception("dry sun");
+        if(d.floor.snow[180]>=13||ball.r>=25||d.water.Generated!=0||d.water.InTransit()!=0)throw new Exception("dry sun");
         d.options.Set("water",1);d.Configure();
-        if(d.InTransit()!=0)throw new Exception("water resurrected");
+        if(d.water.InTransit()!=0)throw new Exception("water resurrected");
         d.Step(.02,ball.x,ball.y);
-        if(d.generated<=0||d.InTransit()<=0)throw new Exception("new water");
-        double liquid=d.InTransit();
+        if(d.water.Generated<=0||d.water.InTransit()<=0)throw new Exception("new water");
+        double liquid=d.water.InTransit();
         d.options.Set("sun",0);d.Configure();
-        if(d.sun!=0||d.InTransit()!=liquid||d.WeatherName!="一般飄雪")throw new Exception("keep existing water");
+        if(d.sun!=0||d.water.InTransit()!=liquid||d.WeatherName!="一般飄雪")throw new Exception("keep existing water");
         d.Weather(60,0,0);
         if(d.sun!=0||d.gust!=0)throw new Exception("weather returned");
         d.Release();d.options.Set("storm",1);d.Configure();d.Weather(5.1,0,0);d.Weather(.05,0,0);
@@ -101,7 +103,7 @@ partial class Drift {
             desk.StartSun();
             for(int i=0;i<22;i++)desk.Step(.02,-100,-100);
             int near=rise<50?25:295;
-            if(desk.floor.snow[near]>22||desk.floor.snow[320-near]<24.5||desk.generated<=0||
+            if(desk.floor.snow[near]>22||desk.floor.snow[320-near]<24.5||desk.water.Generated<=0||
                desk.SunY<desk.h*.91)throw new Exception("early melt "+desk.floor.snow[near]+" "+desk.floor.snow[320-near]);
         }
         Console.WriteLine("PASS local melt in first 440 ms on either sunrise side, distant snow retained");

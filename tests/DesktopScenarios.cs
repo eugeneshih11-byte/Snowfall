@@ -1,3 +1,5 @@
+using static SnowPhysics;
+using static DrawingTools;
 using System;
 using B=nkast.Aether.Physics2D.Dynamics;
 using Common=nkast.Aether.Physics2D.Common;
@@ -210,7 +212,7 @@ partial class Drift {
                     var world=new Drift(900,650){Automatic=false};
                     for(int j=0;j<=320;j++)world.floor.snow[j]=under;
                     var q=new Orb{x=445,r=radius};
-                    q.y=world.Surface(world.floor,q.x,0)-q.r-dropHeight-sign*8;
+                    q.y=Surface(world.floor,q.x,0)-q.r-dropHeight-sign*8;
                     double start=world.floor.Total()+q.Mass;
                     world.balls.Add(q);
                     world.Evolve(3.0);

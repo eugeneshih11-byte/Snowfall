@@ -9,27 +9,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-// All lengths and speeds use desktop DIPs. Only the Y position and depth
-// are relative to the receiving screen. Inset is local to the test launcher.
-[StructLayout(LayoutKind.Sequential)]
-internal struct Flight {
-    public float y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
-    public bool Valid(int direction){
-        return direction*vx>=24&&Math.Abs(vx)<=2300&&Math.Abs(vy)<=4200&&
-               y>=-6&&y<=1.02f&&r>=1&&r<=98&&Math.Abs(spin)<=2000&&Math.Abs(angle)<=7&&
-               loose>=0&&loose<=4000000&&z>=0&&z<=1&&Math.Abs(vz)<=2000&&
-               Math.Abs(wx)<=2000&&Math.Abs(wy)<=2000&&inset==0;
-    }
-    public void Write(BinaryWriter w){
-        w.Write(y);w.Write(r);w.Write(vx);w.Write(vy);w.Write(spin);w.Write(angle);
-        w.Write(loose);w.Write(z);w.Write(vz);w.Write(wx);w.Write(wy);
-    }
-    public static Flight Read(BinaryReader b){
-        return new Flight{y=b.ReadSingle(),r=b.ReadSingle(),vx=b.ReadSingle(),vy=b.ReadSingle(),
-            spin=b.ReadSingle(),angle=b.ReadSingle(),loose=b.ReadSingle(),z=b.ReadSingle(),
-            vz=b.ReadSingle(),wx=b.ReadSingle(),wy=b.ReadSingle()};
-    }
-}
 internal sealed class LinkAddress {
     public IPAddress IP;
     public IPAddress Mask;
@@ -51,7 +30,7 @@ internal sealed class LinkAddress {
 
 // Two peers, one authenticated association. No broadcasts, remote input,
 // files, account identifiers or desktop pixels. The pairing secret stays local.
-internal sealed partial class SnowLink : IDisposable {
+internal sealed partial class SnowLink : IDisposable, ISnowballTransport {
     internal const int Port=48762;
     const uint Magic=0x314C4653;
     const byte Hello=1,Transfer=2,Receipt=3,Bye=4;
@@ -99,7 +78,7 @@ internal sealed partial class SnowLink : IDisposable {
     public string Error{get;private set;}
     public volatile int Route;
     internal readonly PhoneLink Phone=new PhoneLink();
-    internal int ExitRoute{get{int route=Phone.Route;return route==0?Route:route;}}
+    public int ExitRoute{get{int route=Phone.Route;return route==0?Route:route;}}
     internal int BoundPort{get{return ((IPEndPoint)socket.LocalEndPoint).Port;}}
     internal IPAddress BoundAddress{get{return ((IPEndPoint)socket.LocalEndPoint).Address;}}
     public static bool LocalNetwork(IPAddress ip){

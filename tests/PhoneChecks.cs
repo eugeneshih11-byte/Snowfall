@@ -1,3 +1,5 @@
+using static SnowPhysics;
+using static DrawingTools;
 using System;
 using System.Net;
 using System.IO;

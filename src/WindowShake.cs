@@ -66,22 +66,3 @@ sealed class WindowFlick {
         return sign*Math.Min(855,62+(.32*incoming+.17*reverse)*Math.Min(1,.58+length/190));
     }
 }
-
-partial class Drift {
-    readonly WindowFlick flick=new WindowFlick();
-    Shelf flung;
-    double flungSpeed;
-    void FlingWindow(Shelf shelf,double speed){
-        if(InVolume){flung=shelf;flungSpeed=speed;return;}
-        foreach(var q in balls)if(q!=held&&q.bed==shelf&&shelf.Open(q.x)){
-            Fit(q);
-            if(q==swept)swept=null;
-            if(q==driven)driven=null;
-            q.bed=q.support=null;q.free=0;q.castFrom=shelf;
-            double dv=speed*.88,up=52+Math.Abs(speed)*.30;
-            var body=q.body;
-            body.ApplyLinearImpulse(Vec(body.Mass*dv,-body.Mass*up),body.Position+Vec(0,q.r*.14));
-        }
-        ShakeBank(shelf,Math.Sign(speed),speed);
-    }
-}

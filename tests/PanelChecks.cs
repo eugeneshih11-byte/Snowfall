@@ -1,3 +1,5 @@
+using static SnowPhysics;
+using static DrawingTools;
 using System;
 using B=nkast.Aether.Physics2D.Dynamics;
 using Common=nkast.Aether.Physics2D.Common;

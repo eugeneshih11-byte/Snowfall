@@ -96,24 +96,6 @@ internal sealed class SolarLight {
     }
 }
 
-partial class Drift {
-    public double DayProgress{get{return allowSun&&sunAge<dayLength?sunAge/dayLength:-1;}}
-    void Sunlight(DrawingContext g){
-        if(allowSun&&sunAge<dayLength)SolarLight.Get(solar.low).Paint(g,solar,SunRadius);
-    }
-    void SunOnBank(DrawingContext g,Shelf shelf,Geometry bank){
-        if(sunAge>=dayLength||solar.visibility<=0)return;
-        double radius=Math.Max(142,w*(.23+.09*solar.low));
-        if(shelf.x>SunX+radius||shelf.x+shelf.w<SunX-radius)return;
-        // Clip the light to real snow. The bank occludes the lower edge of
-        // the rising sun and has a soft moving highlight underneath it.
-        g.PushClip(bank);
-        g.PushOpacity(solar.visibility);
-        g.DrawEllipse(SolarLight.Get(solar.low).snow,null,new Point(SunX,shelf.y),radius,145);
-        g.Pop();g.Pop();
-    }
-}
-
 sealed partial class WeatherDesk {
     readonly C.Grid weatherStrip=new C.Grid{Height=59};
     readonly System.Collections.Generic.Dictionary<string,C.CheckBox> weatherSwitches=new System.Collections.Generic.Dictionary<string,C.CheckBox>();

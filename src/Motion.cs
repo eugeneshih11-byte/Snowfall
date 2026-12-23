@@ -133,58 +133,6 @@ internal sealed class MotionInput {
     }
 }
 
-partial class Drift {
-    MotionFrame motion=MotionFrame.Level;
-    internal void Motion(MotionFrame frame){
-        if(!options.Is("motion"))frame=MotionFrame.Level;
-        motion=frame;
-        world.Gravity=Vec(Gravity*gravityScale*motion.side,Gravity*gravityScale*motion.down);
-        if(InVolume||motion.jolt==0)return;
-        double jolt=motion.jolt,k=Math.Abs(jolt);
-        foreach(var q in balls){
-            if(q==held||!Shown(q))continue;
-            Fit(q);q.body.Awake=true;
-            q.body.ApplyLinearImpulse(Vec(q.body.Mass*155*jolt,-q.body.Mass*228*k));
-            q.bed=q.support=null;q.free=0;
-        }
-        swept=null;strokeTime=0;recent=0;
-        ShakeBank(floor,jolt);
-        if(visible)ShakeBank(rim,jolt);
-        foreach(var shelf in edges)ShakeBank(shelf,jolt);
-        if(allowWater&&generated>0){
-            for(int i=1;i<NWater;i++)if(pond[i-1]+pond[i]>0)velocity[i]+=jolt*185;
-            foreach(var d in drops){d.vx+=jolt*125;d.vy-=k*126;}
-        }
-    }
-    void ShakeBank(Shelf shelf,double jolt,double fling=0){
-        const int limit=245;
-        if(shelf==null||shelf.w<=0||fragments.Count>=limit)return;
-        int width=(int)Limit(320*23/shelf.w,5,48);
-        double unit=shelf.w*24/320;
-        for(int a=0;a<=320&&fragments.Count<limit;a+=width){
-            double amount=0,center=0,top=0;
-            double share=Math.Min(.78,Math.Abs(jolt)*(.17+.31*random.NextDouble()));
-            if(fling!=0)share=Math.Min(.95,(.17+Math.Abs(fling)/840)*(.63+.52*random.NextDouble()));
-            for(int i=a;i<=320&&i<a+width;i++){
-                double x=shelf.x+i*shelf.w/320;
-                if(shelf.snow[i]<.1||!shelf.Open(x))continue;
-                double take=shelf.snow[i]*share;
-                amount+=take;center+=x*take;top+=(shelf.y-shelf.snow[i])*take;
-                shelf.snow[i]-=take;
-            }
-            if(amount<=0)continue;
-            Shed(center/amount,top/amount,amount*unit,jolt*(82+random.NextDouble()*137));
-            var piece=fragments[fragments.Count-1];
-            piece.u=-Math.Abs(jolt)*(112+random.NextDouble()*200);
-            if(fling!=0){
-                piece.castFrom=shelf;
-                piece.v=fling*(.68+.55*random.NextDouble());
-                piece.u=-(45+.31*Math.Abs(fling))*(.68+.77*random.NextDouble());
-            }
-        }
-    }
-}
-
 sealed partial class WeatherDesk {
     MotionInput tiltInput;
     bool tiltPaused;
