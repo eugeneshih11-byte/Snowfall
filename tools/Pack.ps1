@@ -10,6 +10,11 @@ $diff=Compare-Object -ReferenceObject $expected -DifferenceObject $files.Name
 if ($diff -or ($files | Where-Object { $_.PSIsContainer -or $_.Length -eq 0 })) {
     throw "Unexpected distribution contents. Use a clean dist folder. $($diff.InputObject)"
 }
+$binary = [IO.File]::ReadAllBytes((Join-Path $source 'Snowfall.exe'))
+$metadata = [Text.Encoding]::ASCII.GetString($binary)
+if ($metadata -match 'Snowfall\.pdb' -or $metadata.Contains((Split-Path -Parent $PSScriptRoot) + '\')) {
+    throw 'Build paths must not be present in the portable executable.'
+}
 $destinationPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 if ([IO.Path]::GetExtension($destinationPath) -ne '.zip') { throw 'A .zip destination is required.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
