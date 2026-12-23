@@ -33,7 +33,7 @@ partial class Drift {
         foreach(int sign in new[]{1,-1})foreach(bool volume in new[]{false,true}){
             using(var net=new SnowLink())using(var mobile=net.Phone){
                 mobile.Place(sign);mobile.Tick(true,1);
-                mobile.Start(new LinkAddress{IP=IPAddress.Loopback,Label="Test"},true);
+                mobile.StartLoopback();
                 var uri=new Uri(mobile.Url);string token=uri.Fragment.Substring(1);
                 var empty=PhonePacket(0,0,new Flight());
                 RequireLink(Encoding.UTF8.GetString(PhoneRequest(uri,null,"")).Contains("沿底部的雪"),"page");
@@ -45,7 +45,7 @@ partial class Drift {
                 int route=net.ExitRoute;
                 var field=LocalScreen(net,volume,800,442);
                 try{
-                    field.TestThrow();
+                    field.LaunchTrial();
                     byte[] state=null;
                     for(int i=0;i<36;i++){
                         if(volume)TestVolumeFrame(field,-99,-99);else field.Step(.02,-99,-99);
@@ -85,5 +85,10 @@ partial class Drift {
                 Console.WriteLine("PASS phone {0} {1}, TCP loopback, retry, radius, speed, return, swap, pause, shutdown and token",volume?"3D":"2D",sign>0?"right":"left");
             }
         }
+    }
+}
+internal sealed partial class PhoneLink {
+    internal void StartLoopback(){
+        Listen(new LinkAddress{IP=IPAddress.Loopback,Label="Test"},0,IPAddress.IsLoopback);
     }
 }

@@ -1,0 +1,149 @@
+using System;
+using B=nkast.Aether.Physics2D.Dynamics;
+using Common=nkast.Aether.Physics2D.Common;
+using Contacts=nkast.Aether.Physics2D.Dynamics.Contacts;
+using Joints=nkast.Aether.Physics2D.Dynamics.Joints;
+using V=nkast.Aether.Physics2D.Common.Vector2;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using C=System.Windows.Controls;
+using System.Windows.Automation;
+using System.Runtime.InteropServices;
+using F=System.Windows.Forms;
+using D=System.Drawing;
+
+using System.Collections.Generic;
+using A=System.Windows.Automation;
+
+partial class Volume3 {
+    internal static void Verify(){
+        Check();
+        var o=new Tuning();
+        var quick=Settings(o);
+        if(quick.fast!=1||quick.spacing!=7||quick.depth!=36||quick.loops!=2)throw new Exception("smooth defaults");
+        o.Set("smooth3",0);var f=Settings(o);
+        if(f.fast!=0||f.spacing!=5||f.depth!=54||f.loops!=3)throw new Exception("quality restoration");
+        var rails=new[]{new Ledge{x0=56,x1=362,y=205,z1=f.depth,baseX=56,span=306,key=31}};
+        var flares=new Sphere[48];Stats info=new Stats();
+        IntPtr cache=snow_create(416,280,f.depth,f.spacing);
+        if(cache==IntPtr.Zero)throw new Exception("volume creation");
+        try{
+            f.dt=.04f;
+            for(int i=0;i<135;i++)if(snow_run(cache,ref f,rails,1,flares,48,out info)<0)throw new Exception("solver");
+            var raster=new int[416*280];int over=0,under=0;
+            if(snow_pixels(cache,raster,416,280)==0)throw new Exception("render");
+            for(int i=0;i<raster.Length;i++)if(raster[i]!=0){
+                if(i/416>=180&&i/416<=207)over++;else if(i/416>=250)under++;
+            }
+            if(info.live<100||over<100||under<100||info.zmax-info.zmin<f.depth*.65)throw new Exception("spatial readback");
+            Console.WriteLine("PASS 3D native ABI, {0} grains, depth span {1:F1}, rendered ledge and ground {2}/{3}",info.live,info.zmax-info.zmin,over,under);
+        }finally{snow_destroy(cache);}
+        using(var worker=new Volume3(416,280,416,280)){
+            int k=0;while(k++<800&&worker.Last.steps<4){
+                worker.Update(f,rails);Thread.Sleep(4);
+                if(worker.Error!=null)throw new Exception(worker.Error);
+            }
+            if(worker.Last.steps<4)throw new Exception("background solver");
+        }
+        Console.WriteLine("PASS independent worker and WPF frame transfer");
+    }
+}
+
+partial class Drift {
+    // Advance an isolated desktop through the real frame queue. No pointer
+    // events are sent to the operating system by this test.
+    static void TestVolumeFrame(Drift desk,double x,double y){
+        desk.Step(.04,x,y);
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while(!desk.fluid.Receive()){
+            if(desk.fluid.Error!=null||timeout.ElapsedMilliseconds>4000)
+                throw new Exception("3D desktop frame: "+desk.fluid.Error);
+            Thread.Sleep(1);
+        }
+    }
+    static void VerifyDesktop(){
+        VerifyDesktop(false);VerifyDesktop(true);
+    }
+    static void VerifyDesktop(bool fast){
+        var config=new Tuning();
+        config.Set("smooth3",fast?1:0);
+        if(config.Is("volume"))throw new Exception("unexpected 3D default");
+        config.Set("volume",1);
+        var desk=new Drift(640,404,config){Automatic=false};
+        try{
+            desk.Track(new Rect(90,270,460,93));
+            desk.Windows(new List<Pane>{new Pane{id=(IntPtr)18,bounds=new Rect(75,126,485,100)}});
+            for(int i=0;i<120;i++)TestVolumeFrame(desk,-100,-100);
+            if(desk.fluid==null||desk.fluid.Reduced!=fast||desk.fluid.Last.live<150||desk.fluid.Last.zmax-desk.fluid.Last.zmin<(fast?23:29))
+                throw new Exception("desktop particles");
+            for(int i=0;i<25;i++)TestVolumeFrame(desk,130+10*i,122);
+            if(desk.fluid.Balls.Length!=1||desk.fluid.Balls[0].x<320||desk.fluid.Balls[0].y>126)
+                throw new Exception("3D desktop swipe");
+            var q=desk.fluid.Balls[0];var center=new Point(q.x,q.y);
+            var hit=desk.Hit(center);
+            if(hit==null||hit.spatial!=q.key)throw new Exception("3D hit test");
+            desk.Grab(hit,center);
+            for(int i=0;i<14;i++){
+                var p=new Point(q.x-9*i,q.y);desk.Drag(p,.04);TestVolumeFrame(desk,p.X,p.Y);
+            }
+            var reversed=desk.fluid.Balls[0];
+            desk.Release();TestVolumeFrame(desk,-100,-100);
+            if(reversed.x>q.x-80||reversed.vx>=-60||desk.fluid.Balls[0].x>=reversed.x)
+                throw new Exception("3D desktop drag and release");
+            Console.WriteLine("PASS 3D desktop swipe, hit, reverse and coast, x={0:F1} -> {1:F1} -> {2:F1}",
+                              q.x,reversed.x,desk.fluid.Balls[0].x);
+            var previous=desk.fluid;
+            config.Set("volume",0);desk.Configure();desk.Step(.04,42,40);
+            if(desk.InVolume||!previous.WaitStopped(4000))throw new Exception("2D toggle");
+            config.Set("volume",1);desk.Configure();desk.Step(.04,42,40);
+            if(!desk.InVolume||desk.fluid==previous)throw new Exception("3D toggle");
+            previous=desk.fluid;config.Set("volume",0);desk.Configure();
+            if(!previous.WaitStopped(4000))throw new Exception("3D restart shutdown");
+            Console.WriteLine("PASS desktop input, window and floor feed, 3D/2D switch, restart and worker shutdown");
+        }finally{desk.CloseVolume();}
+    }
+}
+partial class VolumeLab {
+    void Photograph(string file){
+        root.Measure(new Size(980,610));root.Arrange(new Rect(0,0,980,610));root.UpdateLayout();
+        var image=new RenderTargetBitmap(980,610,96,96,PixelFormats.Pbgra32);
+        image.Render(root);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+        using(var stream=File.Create(file))png.Save(stream);
+    }
+    internal static void Verify(){
+        var lab=new VolumeLab(new Tuning());
+        try{
+            for(int i=0;i<800&&lab.sim.Last.steps<3;i++){
+                lab.Update();Thread.Sleep(8);
+            }
+            if(lab.sim.Error!=null||lab.sim.Last.live<3000)throw new Exception("3D inspection window");
+            lab.paused=true;lab.manual=true;lab.pitch=.7;lab.yaw=.39;lab.dirty=true;lab.Update();
+            lab.Photograph("lab13.png");
+            Console.WriteLine("PASS 3D inspection window, counts and WPF render");
+            lab.switchScene();
+            for(int i=0;i<800;i++){
+                lab.Update();Thread.Sleep(6);
+                if(lab.sim.Last.water==0&&lab.sim.Last.steps>=20)break;
+            }
+            if(lab.sim.Last.water!=0||lab.sim.Last.snow<500||lab.sim.Balls.Length!=1)
+                throw new Exception("practice scene");
+            var ball=lab.sim.Balls[0];
+            lab.hand=PracticePoint(new Point(504+(ball.x-186)*.92*1008/372,
+                283.5+(ball.y-198*.74)*Math.Cos(PracticePitch)*.92*1008/372),1008,567);
+            lab.PickPractice();
+            if(lab.practiceGrab!=ball.key)throw new Exception("practice projection");
+            lab.practiceGrab=0;lab.Photograph("practice.png");
+            lab.switchScene();
+            if(lab.practice||lab.instruction!=1)throw new Exception("tank restart");
+            Console.WriteLine("PASS 3D practice scene, projected pickup and return to tank");
+        }finally{lab.Close();}
+        if(!lab.sim.WaitStopped(4000))throw new Exception("3D lab worker shutdown");
+        Console.WriteLine("PASS 3D lab worker shutdown");
+    }
+}

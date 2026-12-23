@@ -11,7 +11,7 @@ using System.Threading;
 
 // A phone is a single, short-lived second screen. Bluetooth PAN and Wi-Fi
 // both carry local HTTP. All physics stays on the two ends. No cloud relay.
-internal sealed class PhoneLink : IDisposable {
+internal sealed partial class PhoneLink : IDisposable {
     const int Port=48763;
     const int Lifetime=3000;
     readonly object gate=new object();
@@ -114,30 +114,33 @@ internal sealed class PhoneLink : IDisposable {
         using(var reader=new BinaryReader(s))return reader.ReadBytes((int)s.Length);
     }
     static readonly byte[] Page=ReadPage();
-    public void Start(LinkAddress address,bool test=false){
-        if(address==null||!(test?IPAddress.IsLoopback(address.IP):SnowLink.LocalNetwork(address.IP)))
+    public void Start(LinkAddress address){
+        if(address==null||!SnowLink.LocalNetwork(address.IP))
             throw new ArgumentException("請選擇藍牙個人區域網路或本機區網。");
+        Listen(address,Port,address.Matches);
+    }
+    void Listen(LinkAddress address,int port,Predicate<IPAddress> allowed){
         lock(gate){
             Dispose();
             byte[] bytes=new byte[16];
             using(var random=RandomNumberGenerator.Create())random.GetBytes(bytes);
             string token=BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant();
-            var listener=new TcpListener(address.IP,test?0:Port);
+            var listener=new TcpListener(address.IP,port);
             listener.ExclusiveAddressUse=true;
             listener.Start(8);
             string host=listener.LocalEndpoint.ToString();
             Local=address;server=listener;key=token;Url="http://"+host+"/#"+token;
             Sent=Received=0;seq=0;opened=seen=clock.ElapsedMilliseconds;
             Message=null;
-            new Thread(()=>Accept(listener,address,host,test)){IsBackground=true,Name="Snowfall phone"}.Start();
+            new Thread(()=>Accept(listener,host,allowed)){IsBackground=true,Name="Snowfall phone"}.Start();
         }
     }
-    void Accept(TcpListener listener,LinkAddress address,string host,bool test){
+    void Accept(TcpListener listener,string host,Predicate<IPAddress> allowed){
         try{
             for(;;){
                 var client=listener.AcceptTcpClient();
                 var remote=((IPEndPoint)client.Client.RemoteEndPoint).Address;
-                if(!(test?IPAddress.IsLoopback(remote):address.Matches(remote))||Volatile.Read(ref workers)>=6){
+                if(!allowed(remote)||Volatile.Read(ref workers)>=6){
                     client.Close();continue;
                 }
                 Interlocked.Increment(ref workers);

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>TestProgram</StartupObject>
+  </PropertyGroup>
+  <Import Project="../Desktop.props" />
+  <!-- Link the same sources for the original private-state scenarios. Only
+       the test runner compiles these fixtures and loopback adapters. -->
+  <ItemGroup>
+    <Compile Include="**\*.cs" Exclude="bin\**;obj\**" />
+  </ItemGroup>
+</Project>

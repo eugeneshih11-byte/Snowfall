@@ -9,7 +9,7 @@ internal sealed partial class SnowLink {
     Socket listener,stream;
     IAsyncResult connecting;
     IPEndPoint streamRemote;
-    bool streamVerified,offlineUdpTest,listenerUnavailable;
+    bool streamVerified,listenerUnavailable;
     long began,nextConnect,streamSeen,observedAt;
     string observed;
     readonly byte[] partialPacket=new byte[PacketBytes];
@@ -35,8 +35,10 @@ internal sealed partial class SnowLink {
         return IPAddress.IsLoopback(BoundAddress)?IPAddress.IsLoopback(address):
                LocalNetwork(address)&&!address.Equals(BoundAddress);
     }
+    partial void ResetTransport();
+    partial void FilterDatagram(ref bool skip);
     void BeginFallback(){
-        observed=null;offlineUdpTest=false;listenerUnavailable=false;
+        observed=null;ResetTransport();listenerUnavailable=false;
         began=watch.ElapsedMilliseconds;nextConnect=began+1250;
         if(Side<0)return;
         try{
@@ -50,13 +52,6 @@ internal sealed partial class SnowLink {
             listener=null;
         }
     }
-    // Only available to the loopback regression test. This never modifies
-    // Windows firewall settings and never disables UDP for a LAN address.
-    internal bool HasTestListener{get{return Running&&IPAddress.IsLoopback(BoundAddress)&&listener!=null;}}
-    internal void TestStreamOnly(){
-        if(!Running||!IPAddress.IsLoopback(BoundAddress))throw new InvalidOperationException();
-        offlineUdpTest=true;nextConnect=0;
-    }
     void DropStream(){
         if(stream!=null)stream.Dispose();
         stream=null;connecting=null;streamRemote=null;queued=filled=0;
@@ -66,7 +61,7 @@ internal sealed partial class SnowLink {
     void EndFallback(){
         DropStream();
         if(listener!=null)listener.Dispose();
-        listener=null;observed=null;offlineUdpTest=false;
+        listener=null;observed=null;ResetTransport();
     }
     void DrainWrites(){
         if(queued==0||streamRemote==null)return;

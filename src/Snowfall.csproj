@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>Boot</StartupObject>
+    <ApplicationIcon>Snowfall.ico</ApplicationIcon>
+  </PropertyGroup>
+  <Import Project="../Desktop.props" />
+</Project>

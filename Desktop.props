@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <Root>$(MSBuildThisFileDirectory)</Root>
+    <WinRT>$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</WinRT>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Root)src\**\*.cs" Exclude="$(Root)src\bin\**;$(Root)src\obj\**" />
+    <Reference Include="Windows" HintPath="$(WindowsMetadata)" Private="false" />
+    <Reference Include="System.Runtime" HintPath="$(WinRT)\System.Runtime.dll" Private="false" />
+    <Reference Include="System.Runtime.WindowsRuntime" HintPath="$(WinRT)\System.Runtime.WindowsRuntime.dll" Private="false" />
+    <Reference Include="System.Runtime.InteropServices.WindowsRuntime" HintPath="$(WinRT)\System.Runtime.InteropServices.WindowsRuntime.dll" Private="false" />
+    <Reference Include="UIAutomationClient;UIAutomationTypes;WindowsBase;PresentationFramework;PresentationCore;System.Xaml;System.Windows.Forms;System.Drawing" />
+    <Reference Include="QRCoder" HintPath="$(Root)vendor\QRCoder.dll" Private="false" />
+    <Reference Include="Aether.Physics2D" HintPath="$(Root)vendor\Aether.Physics2D.dll" Private="false" />
+    <EmbeddedResource Include="$(Root)vendor\QRCoder.dll" LogicalName="QRCoder.dll" />
+    <EmbeddedResource Include="$(Root)vendor\Aether.Physics2D.dll" LogicalName="Aether.Physics2D.dll" />
+    <EmbeddedResource Include="$(Root)phone\index.html" LogicalName="Snowfall.Phone.html" />
+  </ItemGroup>
+</Project>

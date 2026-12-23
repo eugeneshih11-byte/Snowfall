@@ -22,81 +22,6 @@ using A=System.Windows.Automation;
 [assembly: System.Reflection.AssemblyVersion("17.1.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("17.1.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
-class Composer {
-    [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
-    public readonly IntPtr Handle;
-    public readonly Rect Bounds;
-    public Composer(IntPtr hwnd,Rect bounds){Handle=hwnd;Bounds=bounds;}
-    static A.AutomationElement edit,box;
-    static IntPtr owner; static int refresh;
-    static bool web;
-    static bool Match(Rect b,Rect e){
-        return !e.IsEmpty&&!b.IsEmpty&&e.Width>235&&b.Width>=e.Width-2&&b.Width-e.Width<170&&
-            b.Height>=55&&b.Height-e.Height<200&&e.Top>=b.Top-2&&e.Top-b.Top<=70&&b.Bottom>=e.Bottom-2;
-    }
-    public static Composer Browser(IntPtr hwnd){
-        if(box==null||++refresh>=6){
-            refresh=0;box=edit=null;
-            var root=A.AutomationElement.FromHandle(hwnd);
-            var doc=root.FindFirst(A.TreeScope.Descendants,new A.PropertyCondition(A.AutomationElement.ControlTypeProperty,A.ControlType.Document));
-            if(doc==null)return null;
-            var items=doc.FindAll(A.TreeScope.Descendants,new A.PropertyCondition(A.AutomationElement.ControlTypeProperty,A.ControlType.Edit));
-            double best=0;
-            foreach(A.AutomationElement item in items){
-                if(item.Current.IsPassword||item.Current.IsOffscreen)continue;
-                Rect e=item.Current.BoundingRectangle;
-                if(e.IsEmpty||e.Width<235)continue;
-                var a=item;
-                for(int k=0;k<5;k++){
-                    a=A.TreeWalker.ControlViewWalker.GetParent(a);if(a==null)break;
-                    Rect b=a.Current.BoundingRectangle;
-                    if(!Match(b,e)||b.Height-e.Height<15)continue;
-                    double rank=b.Width+.3*b.Bottom;
-                    if(rank>best){box=a;edit=item;best=rank;}
-                    break;
-                }
-            }
-        }
-        if(box==null||edit==null)return null;
-        var frame=box.Current.BoundingRectangle;
-        if(edit.Current.IsOffscreen||edit.Current.IsPassword||!Match(frame,edit.Current.BoundingRectangle)){box=edit=null;return null;}
-        return new Composer(hwnd,frame);
-    }
-    public static Composer Read(){
-        IntPtr hwnd=GetForegroundWindow();
-        try{
-            if(owner!=hwnd){
-                box=edit=null;owner=IntPtr.Zero;
-                int pid;GetWindowThreadProcessId(hwnd,out pid);
-                using(var p=System.Diagnostics.Process.GetProcessById(pid)){
-                    web=Array.IndexOf(new[]{"chrome","msedge","brave","firefox","vivaldi","opera","arc"},p.ProcessName.ToLowerInvariant())>=0;
-                    if(!web&&!string.Equals(p.ProcessName,"ChatGPT",StringComparison.OrdinalIgnoreCase)&&!string.Equals(p.ProcessName,"Codex",StringComparison.OrdinalIgnoreCase))return null;
-                }
-                owner=hwnd;
-            }
-            if(web)return Browser(hwnd);
-            if(box==null||++refresh>=4){refresh=0;box=null;
-                var root=A.AutomationElement.FromHandle(hwnd);
-                edit=root.FindFirst(A.TreeScope.Descendants,new A.AndCondition(
-                    new A.PropertyCondition(A.AutomationElement.ControlTypeProperty,A.ControlType.Edit),
-                    new A.PropertyCondition(A.AutomationElement.NameProperty,"Work with Codex")));
-                if(edit==null)return null;
-                box=A.TreeWalker.ControlViewWalker.GetParent(edit);
-                if(box==null)return null;
-            }
-            var b=box.Current.BoundingRectangle;
-            var e=edit.Current.BoundingRectangle;
-            if(e.IsEmpty||b.IsEmpty||b.Width<180||b.Width-e.Width>115||e.Top-b.Top>180||b.Height<60||edit.Current.IsOffscreen){
-                box=edit=null;return null;
-            }
-            double top=e.Top-(e.Left-b.Left)*7/6;
-            if(top>b.Top+5 && top<b.Bottom-45)b=new Rect(b.Left,top,b.Width,b.Bottom-top);
-            return new Composer(hwnd,b);
-        }catch{box=edit=null;return null;}
-    }
-}
-
 class Pane {
     public IntPtr id;
     public Rect bounds;
@@ -948,7 +873,7 @@ partial class Drift : FrameworkElement {
     readonly List<Orb> balls=new List<Orb>();
     Shelf floor,rim;
     readonly Dictionary<IntPtr,Shelf> inputs=new Dictionary<IntPtr,Shelf>();
-    public void TrackInput(IntPtr owner,Rect b){
+    internal void TrackSurface(IntPtr owner,Rect b){
         if(b.IsEmpty){visible=false;return;}
         if(!inputs.TryGetValue(owner,out rim)){
             if(inputs.Count>=12){
@@ -1606,7 +1531,7 @@ partial class Drift : FrameworkElement {
                       r=shot.r,loose=shot.loose,angle=shot.angle,spin=shot.spin,visitor=true};
         balls.Add(q);Fit(q);
     }
-    internal void TestThrow(){
+    internal void LaunchTrial(){
         int route=link==null?0:link.ExitRoute;
         if(route==0)return;
         Enter(new Flight{y=(float)Math.Max(.32,(h-108)/h),r=15,vx=690*Math.Sign(route),
@@ -1741,367 +1666,6 @@ partial class Drift : FrameworkElement {
         if(OutletHeight>0){g.Pop();if(allowWater)DrawOutlets(g);}
     }
 
-    void Mature(){
-        for(int i=0;i<500;i++){
-            foreach(var s in edges)s.Refill(.1);
-            if(visible)rim.Refill(.1);floor.Refill(.1);
-        }
-    }
-    static void Preview(){
-        var d=new Drift(760,220){Automatic=false};
-        d.Track(new Rect(37,156,686,64));d.Mature();
-        for(int i=0;i<88;i++)d.Step(.016,680-i*4,150);
-        for(int i=0;i<38;i++)d.Step(.016,220,50);
-        d.balls.Add(new Orb{x=565,y=136,r=19,bed=d.rim});
-        d.Measure(new Size(760,220));d.Arrange(new Rect(0,0,760,220));
-        var target=new RenderTargetBitmap(1140,330,144,144,PixelFormats.Pbgra32);
-        var bg=new DrawingVisual();
-        using(var c=bg.RenderOpen()){
-            c.DrawRectangle(Paint(255,25,25,25),null,new Rect(0,0,760,220));
-            c.DrawRoundedRectangle(Paint(255,50,50,50),null,new Rect(37,156,686,75),18,18);
-        }
-        target.Render(bg);target.Render(d);
-        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(target));
-        using(var stream=File.Create("snow6.png"))png.Save(stream);
-    }
-    static void TestSolarPickup(){
-        const double tick=1.0/60;
-        double[] losses=new double[3];
-        double[] offsets={0,76,360};
-        for(int n=0;n<offsets.Length;n++){
-            var scene=new Drift(1280,672){Automatic=false};
-            scene.StartSun();scene.Weather(Day*.5,0,0);
-            scene.Enter(new Flight{y=(float)((scene.SunY+offsets[n])/scene.h),vx=244,r=25,z=.5f});
-            var ball=scene.balls[0];ball.x=scene.SunX;ball.y=scene.SunY+offsets[n];
-            ball.body.SetTransform(Vec(ball.x,ball.y),0);ball.body.LinearVelocity=V.Zero;
-            scene.Grab(ball,new Point(ball.x,ball.y));
-            for(int i=0;i<30;i++){
-                var target=new Point(scene.SunX,scene.SunY+offsets[n]);
-                scene.Drag(target,tick);scene.Step(tick,target.X,target.Y);
-            }
-            losses[n]=25-ball.r;
-            if(scene.held!=ball||scene.pull==null||Math.Abs(ball.fitted-ball.r)>.23)
-                throw new Exception("drag fixture during solar thaw");
-            if(n==0){
-                double start=ball.r;
-                for(int i=0;i<30;i++){
-                    scene.Drag(new Point(scene.SunX,scene.SunY+360),tick);
-                    scene.Step(tick,scene.SunX,scene.SunY+360);
-                }
-                if(scene.held==null||ball.r<start-5||ball.r>=start)throw new Exception("moving away");
-            }
-            scene.Release();
-        }
-        if(losses[0]<13.8||losses[0]<6*losses[2]||losses[1]>=losses[0]||losses[1]<=losses[2]||
-           Math.Abs(losses[2]-2.02)>.01)throw new Exception("2D radiant falloff");
-        Console.WriteLine("PASS held radius lost in 0.5 s: contact {0:F2}, nearby {1:F2}, far below {2:F2}",
-            losses[0],losses[1],losses[2]);
-        foreach(int fps in new[]{30,60,120}){
-            var scene=new Drift(1280,672){Automatic=false};
-            scene.StartSun();scene.Weather(Day*.5,0,0);
-            var ball=new Orb{x=scene.SunX,y=scene.SunY,r=25};
-            scene.balls.Add(ball);scene.Grab(ball,new Point(ball.x+9,ball.y+5));
-            double dt=1.0/fps,t=0;
-            while(scene.held!=null&&t<2){
-                scene.Drag(new Point(scene.SunX,scene.SunY),dt);
-                scene.Step(dt,scene.SunX,scene.SunY);t+=dt;
-            }
-            if(t<.83||t>.91||scene.held!=null||scene.pull!=null||ball.body!=null||
-               scene.balls.Count!=0||scene.fragments.Count!=0||scene.breaks!=0)
-                throw new Exception("melted ball still attached");
-            scene.Release();scene.StopWeather();
-            var next=new Orb{x=scene.SunX,y=100,r=25};
-            scene.balls.Add(next);scene.Grab(next,new Point(next.x,next.y));
-            for(int i=0;i<fps;i++)scene.Step(dt,30,40);
-            if(scene.held!=next||next.r!=25)throw new Exception("fresh grab without sun");
-            scene.Release();
-            Console.WriteLine("PASS complete melt {0} fps in {1:F3} s, clean release and re-grab",fps,t);
-        }
-    }
-    public static void Test(){Preview();
-        Console.WriteLine("Solver {0}, 180 Hz",typeof(B.World).Assembly.GetName().FullName);
-        var sim=new Drift(1280,672){Automatic=false};
-        var front=new Pane{id=(IntPtr)1,bounds=new Rect(350,110,300,350)};
-        var back=new Pane{id=(IntPtr)2,bounds=new Rect(200,195,700,80)};
-        var low=new Pane{id=(IntPtr)3,bounds=new Rect(50,290,1050,120)};
-        sim.Windows(new List<Pane>{front,back,low});
-        if(sim.windows[back.id].Open(450)||!sim.windows[back.id].Open(700))throw new Exception("overlap");
-        var drop=new Orb{x=646,y=96,r=13,v=188,bed=sim.windows[front.id]};
-        sim.balls.Add(drop);sim.Evolve(1.7);
-        if(drop.bed!=sim.windows[back.id])throw new Exception("cascade 1 x="+drop.x+" y="+drop.y);
-        drop.x=895;drop.body.SetTransform(Vec(895,drop.y),(float)drop.angle);drop.body.LinearVelocity=Vec(130,0);
-        sim.Evolve(1.6);
-        if(drop.bed!=sim.windows[low.id])throw new Exception("cascade 2");
-        if(sim.stepsTaken!=594||sim.contactsSeen==0)throw new Exception("solver participation");
-        Console.WriteLine("PASS partial occlusion and two ledge drops");
-        var collide=new Drift(900,650);
-        var one=new Orb{x=160,y=300,r=16,v=120};
-        var two=new Orb{x=200,y=300,r=16,v=-120};
-        collide.balls.Add(one);collide.balls.Add(two);collide.Evolve(.06);
-        if(one.v>=0||two.v<=0||collide.balls.Count!=2)throw new Exception("bounce");
-        var merge=new Drift(900,650);
-        var tiny=new Orb{x=160,y=300,r=13,v=120};
-        var large=new Orb{x=201,y=300,r=25,v=-120};
-        double total=tiny.Mass+large.Mass;
-        merge.balls.Add(tiny);merge.balls.Add(large);merge.Evolve(.05);
-        if(merge.balls.Count!=1||large.joining!=tiny||large.blend<.65||Math.Abs(large.Mass-total)>.0001)throw new Exception("merge");
-        merge.Evolve(.40);if(large.joining!=null||tiny.body!=null)throw new Exception("join release");
-        Console.WriteLine("PASS momentum, unequal merge, volume, joint cleanup");
-        foreach(double interval in new double[]{.016,.033,.065}){
-            var flight=new Drift(1280,672);
-            var projectile=new Orb{x=220,y=470,r=19,v=400,u=-610};
-            flight.balls.Add(projectile);
-            double t=0;
-            while(t<.71){
-                flight.Step(interval,80,80);t+=interval;
-                if(Math.Abs(projectile.x-220-400*t)>6||Math.Abs(projectile.y-(470-610*t+710*t*t))>7)throw new Exception("trajectory");
-            }
-            while(t<1.45 && flight.balls.Count>0){flight.Step(interval,80,80);t+=interval;}
-            if(flight.fragments.Count==0||flight.balls.Count!=0)throw new Exception("fast throw");
-            Console.WriteLine("PASS arc and burst dt="+interval);
-        }
-        var desk=new Drift(1280,672){Automatic=false};
-        var popup=new Pane{id=(IntPtr)88,preview=true,bounds=new Rect(270,490,216,175)};
-        if(!Pane.Thumbnail("Xaml_WindowedPopupClass",true,popup.bounds,672))throw new Exception("popup filter");
-        desk.Windows(new List<Pane>{popup});desk.Track(new Rect(220,542,810,112));
-        var fresh=desk.windows[popup.id];
-        double lastDepth=-1;
-        for(int n=0;n<=1800;n++){
-            if(n==0||n==30||n==120||n==300||n==600||n==1800){
-                double avg=0,composer=0;int empty=0;
-                for(int i=0;i<=320;i++){
-                    avg+=fresh.snow[i]/321;composer+=desk.rim.snow[i]/321;
-                    if(fresh.snow[i]==0)empty++;
-                }
-                Console.WriteLine("t={0:F1}s popup={1:F2} input={2:F2} bare={3}",n/60.0,avg,composer,empty);
-                if(avg<lastDepth||n==0&&avg!=0||n==30&&(empty==0||empty==321)||n==120&&(avg<1||avg>7)||n==1800&&avg<10)throw new Exception("deposition");
-                lastDepth=avg;
-            }
-            desk.Step(1.0/60,0,0);
-        }
-        if(desk.rim.Open(385)||!desk.rim.Open(670))throw new Exception("popup overlap");
-        for(int i=0;i<24;i++)desk.Step(.016,300+i*4,485);
-        if(desk.balls.Count==0||desk.balls[0].bed!=desk.windows[popup.id])throw new Exception("thumbnail snow");
-        desk.Windows(new List<Pane>());desk.Track(new Rect(220,542,810,112));
-        if(desk.edges.Count>0||desk.balls[0].bed!=null||!desk.rim.Open(385))throw new Exception("popup cleanup");
-        Console.WriteLine("PASS shell thumbnail, input clipping, removal");
-        var switching=new Drift(1280,672);
-        var area=new Rect(140,500,730,140);
-        switching.TrackInput((IntPtr)78,area);switching.Mature();
-        switching.TrackInput((IntPtr)81,area);
-        if(switching.rim.snow[90]!=0)throw new Exception("instant transfer");
-        switching.TrackInput((IntPtr)78,area);
-        if(switching.rim.snow[90]<9)throw new Exception("lost previous snow");
-        var sky=new Drift(1280,672);
-        var high=new Orb{x=250,y=230,u=-930,r=20};
-        sky.balls.Add(high);for(int i=0;i<34;i++)sky.Step(.015,100,600);
-        if(high.y>=0||high.u>=0)throw new Exception("ceiling reversal");
-        for(int i=0;i<40;i++)sky.Step(.015,100,600);
-        if(high.y<0||high.u<=0)throw new Exception("reentry");
-        Console.WriteLine("PASS independent browser snow and projectile above screen");
-        var roof=new Drift(1280,672);
-        var fullPane=new Pane{id=(IntPtr)99,bounds=new Rect(0,0,1280,672)};
-        var obscured=new Pane{id=(IntPtr)98,bounds=new Rect(60,215,850,220)};
-        roof.Windows(new List<Pane>{fullPane,obscured});
-        if(roof.edges.Count!=0||roof.windows.ContainsKey(fullPane.id))throw new Exception("full screen edge");
-        fullPane.bounds=new Rect(0,0,1050,400);fullPane.maximized=true;
-        roof.Windows(new List<Pane>{fullPane});
-        if(roof.edges.Count!=0)throw new Exception("zoomed frame");
-        fullPane.maximized=false;roof.Windows(new List<Pane>{fullPane});
-        if(roof.edges.Count!=1)throw new Exception("restored frame");
-        Console.WriteLine("PASS maximized and borderless top suppression, occlusion and restored window");
-        roof.Track(new Rect(160,490,980,140));roof.Mature();
-        for(int i=0;i<36;i++)roof.Step(.016,450+i*4,5);
-        if(roof.balls.Count!=1)throw new Exception("roof roll");
-        var falling=roof.balls[0];
-        for(int i=0;i<20;i++)roof.Step(.016,600,100);
-        if(falling.y<40||falling.bed!=null)throw new Exception("ceiling");
-        for(int i=0;i<90;i++)roof.Step(.016,600,100);
-        if(roof.breaks!=1||roof.returned<=0)throw new Exception("roof burst");
-        Console.WriteLine("PASS ceiling detachment and high drop fragmentation");
-
-        // Boundary cases use a dry bed so that snowfall cannot hide any
-        // transfer error. Velocity is checked on both sides of the threshold.
-        foreach(double radius in new[]{10.0,20,30,43}){
-            foreach(double under in new[]{0.0,20.0,50.0}){
-                double critical=CriticalSpeed(radius,under),dropHeight=critical*critical/(2*Gravity);
-                Console.WriteLine("r={0} bed={1} threshold={2:F1} height={3:F1}",radius,under,critical,dropHeight);
-                foreach(int sign in new[]{-1,1}){
-                    var world=new Drift(900,650){Automatic=false};
-                    for(int j=0;j<=320;j++)world.floor.snow[j]=under;
-                    var q=new Orb{x=445,r=radius};
-                    q.y=world.Surface(world.floor,q.x,0)-q.r-dropHeight-sign*8;
-                    double start=world.floor.Total()+q.Mass;
-                    world.balls.Add(q);
-                    world.Evolve(3.0);
-                    if((sign>0)!=(world.breaks==1))throw new Exception("threshold: "+radius+"/"+under+"/"+sign);
-                    if(sign<0&&(q.bed!=world.floor||Math.Abs(q.u)>.1))throw new Exception("rest");
-                    double after=world.floor.Total()+(world.balls.Count==0?0:q.Mass);
-                    if(world.fragments.Count>0||Math.Abs(start-after)>1e-5)throw new Exception("material transfer");
-                }
-            }
-        }
-        var dry=new Drift(1000,680){Automatic=false};
-        dry.Windows(new List<Pane>{new Pane{id=(IntPtr)74,bounds=new Rect(320,374,200,100)}});
-        var deck=dry.windows[(IntPtr)74];
-        var big=new Orb{x=500,y=65,r=32,v=18,loose=706};
-        double starting=big.Mass;
-        dry.balls.Add(big);
-        for(int i=0;i<620;i++){
-            dry.Evolve(.005);
-            double live=deck.Total()+dry.floor.Total();
-            foreach(var z in dry.fragments)live+=z.volume;
-            foreach(var z in dry.balls)live+=z.Mass;
-            if(Math.Abs(live-starting)>1e-5)throw new Exception("in-flight loss");
-        }
-        Console.WriteLine("PASS split: total {0:F3}, upper {1:F3}, lower {2:F3}, recovered {3:F3}",starting,deck.Total(),dry.floor.Total(),dry.returned);
-        if(dry.breaks!=1||dry.fragments.Count!=0||deck.Total()<10||dry.floor.Total()<10)throw new Exception("debris split");
-        double balance=dry.floor.Total();
-        var collected=new Orb{x=295,r=1.8};
-        balance+=collected.Mass;
-        for(int i=0;i<380;i++)dry.floor.Gather(collected,296+i);
-        if(collected.loose<10||Math.Abs(balance-dry.floor.Total()-collected.Mass)>.00001)throw new Exception("roll picked up too much");
-        Console.WriteLine("PASS recollected {0:F2} from fragments",collected.loose);
-        var full=new Shelf(225,648);
-        for(int i=0;i<=320;i++)full.snow[i]=64;
-        double limitStart=full.Total();
-        full.Deposit(73,32222,14);full.Refill(.1);
-        if(Math.Abs(full.Total()-limitStart-32222)>.0001)throw new Exception("overflow");
-        var squallTest=new Drift(1280,672){Automatic=false};
-        squallTest.StartStorm(330,670);
-        for(int i=0;i<470;i++)squallTest.Step(.025,0,0);
-        double near=0,far=0,peak=0;
-        for(int i=0;i<=320;i++){
-            double val=squallTest.floor.snow[i];
-            if(i>=68&&i<98)near+=val/30;
-            if(i>=258&&i<288)far+=val/30;
-            peak=Math.Max(peak,val);
-        }
-        Console.WriteLine("PASS weather near={0:F2} far={1:F2} peak={2:F2}",near,far,peak);
-        if(near<far*1.8||peak>64.0001)throw new Exception("storm");
-        var shot=new Drift(1280,672){Automatic=false};
-        var lower=new Orb{x=500,y=640,bed=shot.floor,r=30};
-        shot.balls.Add(lower);shot.balls.Add(new Orb{x=500,y=598,r=13,u=970});
-        shot.Evolve(.016);
-        if(shot.breaks!=1||shot.balls.Count!=1||shot.fragments.Count==0)throw new Exception("air collision");
-        Console.WriteLine("PASS high speed impact into another ball");
-
-        double old=deck.Total();deck.MoveTo(306,deck.y,115,dry);
-        double changed=deck.Total();
-        foreach(var fragment in dry.fragments)changed+=fragment.volume;
-        deck.MoveTo(306,deck.y,211,dry);
-        double widened=deck.Total();
-        foreach(var fragment in dry.fragments)widened+=fragment.volume;
-        if(Math.Abs(old-changed)>.0001||Math.Abs(changed-widened)>.0001||deck.snow[318]!=0)
-            throw new Exception("window scaling");
-        Console.WriteLine("PASS resize preserves mass and keeps the new edge bare");
-
-        foreach(int direction in new int[]{-1,1}){
-            serial=17;
-            var d=new Drift(1280,672){Automatic=false};
-            d.Track(new Rect(250,610,780,60));d.Mature();
-            for(int i=0;i<70;i++)d.Step(1.0/60,640+direction*(149+i*5),605);
-            if(d.balls.Count!=1)throw new Exception("multiple seeds: "+d.balls.Count);
-            var q=d.balls[0];
-            Console.WriteLine("drop sample: x={0:F1} y={1:F1} r={2:F1} vy={3:F1} on floor={4}",q.x,q.y,q.r,q.u,q.bed==d.floor);
-            if(q.r<14||q.y<603||q.bed==d.rim)throw new Exception("near edge "+direction+" y="+q.y);
-            for(int i=0;i<90;i++)d.Step(1.0/60,120,150);
-            if(q.bed!=d.floor||d.Hit(new Point(q.x,q.y))!=q)throw new Exception("pick");
-            double x=q.x,y=q.y;
-            d.Grab(q,new Point(x,y));
-            for(int i=0;i<18;i++){d.Drag(new Point(x,y-2),.016);d.Evolve(.016);}
-            d.Release();d.Evolve(.32);
-            if(q.bed!=d.floor||d.breaks!=0)throw new Exception("gentle");
-            x=q.x;y=q.y;d.Grab(q,new Point(x,y));
-            for(int i=0;i<9;i++){d.Drag(new Point(x,y-(i+1)*15),.02);d.Evolve(.02);}
-            d.Release();
-            if(q.u>-420||d.pull!=null||q.y>=y-70)throw new Exception("launch");
-            d.Evolve(2.65);
-            if(d.breaks!=1||d.balls.Count>0||d.fragments.Count>0||Math.Abs(d.released-d.returned)>.001)throw new Exception("throw burst and recover");
-            Console.WriteLine("PASS roll across edge {0}, shallow fall, pickup, gentle release, throw and recover",direction);
-        }
-        var narrow=new Drift(1000,680){Automatic=false};
-        narrow.Track(new Rect(130,620,790,60));
-        narrow.balls.Add(new Orb{x=535,y=648,r=30,bed=narrow.floor});
-        narrow.balls.Add(new Orb{x=506,y=589,r=29,bed=narrow.rim});
-        for(int k=0;k<280;k++){
-            narrow.Evolve(.017);
-            if(narrow.balls.Count!=2||narrow.balls[0].y<640||narrow.balls[1].y>601||Math.Abs(narrow.balls[1].v)>320)throw new Exception("gap launched");
-        }
-        Console.WriteLine("PASS tight gap without piercing or launch");
-        var crowded=new Drift(1200,680){Automatic=false};
-        double qty=0;
-        for(int i=0;i<18;i++){
-            var snowball=new Orb{x=72+i*61,r=15+i%5,y=111+i%7*12,v=i%2==0?38:-38};
-            qty+=snowball.Mass;crowded.balls.Add(snowball);
-        }
-        int peakN=0;
-        var clock=System.Diagnostics.Stopwatch.StartNew();
-        for(int i=0;i<190;i++){
-            crowded.Evolve(1.0/60);
-            peakN=Math.Max(peakN,crowded.fragments.Count);
-            foreach(var q in crowded.fragments)if(double.IsNaN(q.x)||double.IsNaN(q.y))throw new Exception("NaN");
-        }
-        Console.WriteLine("stress {0} broken, {1} live {2} left, {3} on floor, expected {4}",crowded.breaks,crowded.balls.Count,crowded.fragments.Count,crowded.floor.Total(),qty);
-        foreach(var survivor in crowded.balls)Console.WriteLine("live={0:F2},{1:F2} speed={2:F1}/{3:F1} r={4:F2}",survivor.x,survivor.y,survivor.u,survivor.v,survivor.r);
-        if(crowded.fusions!=2||crowded.breaks!=16||crowded.balls.Count!=0||crowded.fragments.Count!=0||Math.Abs(qty-crowded.floor.Total())>.01)throw new Exception("stress");
-        Console.WriteLine("PASS 18 simultaneous drops, 2 fusions, 16 breaks, {0} fragments at peak, steps took {1} ms",peakN,clock.ElapsedMilliseconds);
-        serial=5;
-        var seasons=new Drift(1280,672);
-        seasons.TrackInput((IntPtr)77,new Rect(145,498,818,80));
-        seasons.Mature();var hidden=seasons.rim;
-        seasons.TrackInput((IntPtr)87,new Rect(145,498,818,80));
-        seasons.StartStorm(483,490);
-        int gusts=0,days=0;bool lastGust=false,lastSun=false;
-        double snowAtEnd=0,peakAir=0;
-        for(int i=0;i<2820;i++){
-            seasons.Step(1.0/60,-100,-100);
-            if(seasons.gust>0&&!lastGust)gusts++;
-            if(seasons.sun>0&&!lastSun)days++;
-            lastGust=seasons.gust>0;lastSun=seasons.sun>0;
-            if(lastGust&&lastSun)throw new Exception("overlapping sun and storm");
-            if(seasons.spindrift!=null)peakAir=Math.Max(peakAir,seasons.spindrift.Length);
-            if(i==855)snowAtEnd=seasons.floor.Total();
-            if(i==1000&&(seasons.floor.Total()>=snowAtEnd||seasons.floor.Total()<1000))throw new Exception("abrupt thaw");
-            if(i==2010&&(hidden.Total()>.01||seasons.floor.Total()>.01||seasons.rim.Total()>.01))throw new Exception("uncleared");
-        }
-        if(gusts!=2||days!=1||peakAir<900||seasons.floor.Total()<500)throw new Exception("cycle");
-        seasons.StartSun();seasons.Step(.065,10,10);
-        if(seasons.sun<=0||seasons.gust!=0||seasons.squall.Count!=0)throw new Exception("sun");
-        seasons.StopWeather();seasons.Automatic=false;
-        seasons.TargetStorm();for(int i=0;i<62;i++)seasons.Step(.05,712,280);
-        if(seasons.stormX!=712||seasons.stormY!=280||seasons.gust<=0)throw new Exception("targeted storm");
-        Console.WriteLine("PASS storm, progressive sun, hidden snow thaw, regrowth, manual sun and aimed storm");
-        foreach(bool strong in new[]{false,true}){
-            serial=27;
-            var windtest=new Drift(1280,672){Automatic=false,Strong=strong};
-            windtest.Windows(new List<Pane>{new Pane{id=(IntPtr)59,bounds=new Rect(101,370,310,90)}});
-            windtest.Track(new Rect(240,562,760,110));windtest.StartStorm(432,560);
-            for(int i=1;i<=840;i++){
-                windtest.Step(1.0/60,80,125);
-                if(i%120==0){
-                    Console.WriteLine("snow {0} {1} {2:R} {3:R} {4:R}",strong,i,windtest.floor.Total(),windtest.rim.Total(),windtest.edges[0].Total());
-                }
-            }
-        }
-        TestSolarPickup();
-        TestWeatherSwitches();
-        VerifyMotion();
-        VerifyFling();
-        TestContact();
-        TestWaterPhysics();
-        TestWater();
-        Volume3.Verify();
-        VerifyDesktop();VolumeLab.Verify();VerifyLinks();VerifyPhones();
-        var deskPreview=new WeatherDesk(new Tuning(),delegate{},delegate(string name){});
-        deskPreview.VerifySwitch();
-        deskPreview.VerifyWeatherControls();
-        deskPreview.VerifyTiltControls();
-        for(int page=0;page<7;page++)deskPreview.Snapshot(page,"panel"+page+".png");
-        deskPreview.VerifyLinkLayout();
-        deskPreview.Close();
-        Console.WriteLine("PASS complete");
-    }
 
 }
 
@@ -2115,14 +1679,6 @@ class Snow : Window {
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly F.NotifyIcon tray=new F.NotifyIcon();
     readonly System.Diagnostics.Stopwatch watch=System.Diagnostics.Stopwatch.StartNew();
-    volatile Composer location;
-    volatile bool closing;
-    void MonitorComposer(){
-        while(!closing){
-            location=Composer.Read();
-            Thread.Sleep(location==null?850:155);
-        }
-    }
     readonly TaskPreview taskPreview=new TaskPreview();
     double scan;
     IntPtr movingWindow;
@@ -2139,11 +1695,6 @@ class Snow : Window {
             drift.Windows(panes,moving,watch.Elapsed.TotalSeconds);
             scan=watch.Elapsed.TotalSeconds+(moving==IntPtr.Zero?.064:.014);
         }
-        var c=location;
-        if(c==null||c.Handle!=Composer.GetForegroundWindow()){drift.Track(Rect.Empty);return;}
-        var a=PointFromScreen(c.Bounds.TopLeft);
-        var b=PointFromScreen(c.Bounds.BottomRight);
-        drift.TrackInput(c.Handle,new Rect(a,b));
     }
     Drift drift; double previous; Rect area; bool paused;
     readonly Window grip=new Window{Title="Snowball",AllowsTransparency=true,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,Focusable=false,Topmost=true,Background=Brushes.Transparent,Cursor=System.Windows.Input.Cursors.Hand};
@@ -2255,7 +1806,7 @@ class Snow : Window {
     void Command(string command){
         if((command=="放晴"&&!settings.Is("sun"))||
            ((command=="暴風雪"||command=="aim")&&!settings.Is("storm")))return;
-        if(command=="trial"){if(!paused)drift.TestThrow();return;}
+        if(command=="trial"){if(!paused)drift.LaunchTrial();return;}
         if(command=="lab"){
             if(!settings.Is("volume")||!drift.InVolume)return;
             if(lab==null){
@@ -2355,7 +1906,7 @@ class Snow : Window {
         menu.Items.Add("重新鋪雪",null,delegate{ResizeArea();});
         menu.Items.Add("結束飄雪",null,delegate{Close();});
         tray.ContextMenuStrip=menu;tray.Text="Snowfall · Ctrl + Alt + Shift + S 開關飄雪";tray.Visible=true;
-        Closed+=delegate{taskPreview.closed=true;closing=true;timer.Stop();motionInput.Enable(false,1);drift.CloseVolume();network.Phone.Dispose();network.Dispose();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
+        Closed+=delegate{taskPreview.closed=true;timer.Stop();motionInput.Enable(false,1);drift.CloseVolume();network.Phone.Dispose();network.Dispose();SaveNow();if(panel!=null)panel.Close();if(lab!=null)lab.Close();grip.Close();tray.Visible=false;tray.Icon.Dispose();tray.Dispose();menu.Dispose();};
         if(restore!=null){
             ContentRendered+=delegate{
                 if(restore==null)return;
@@ -2395,25 +1946,10 @@ class Snow : Window {
             var interval=TimeSpan.FromMilliseconds(drift.Active||movingWindow!=IntPtr.Zero?15:31);
             if(timer.Interval!=interval)timer.Interval=interval;
         };
-        new Thread(taskPreview.Run){IsBackground=true}.Start();new Thread(MonitorComposer){IsBackground=true}.Start();timer.Start();
+        new Thread(taskPreview.Run){IsBackground=true}.Start();timer.Start();
     }
     [STAThread] public static void Main(string[] args){
         SetProcessDPIAware();
-        if(args.Length>1&&args[0]=="check-edge"){
-            using(var img=new D.Bitmap(args[1])){
-                int w=img.Width,h=img.Height;
-                var data=new int[w*h];
-                for(int y=0;y<h;y++)for(int x=0;x<w;x++)data[y*w+x]=img.GetPixel(x,y).ToArgb();
-                Console.WriteLine(TaskPreview.Find(data,w,h,0,0,w*.5,1.5,Rect.Empty));
-            }
-            return;
-        }
-        if(args.Length>1&&args[0]=="frame"){
-            var result=Composer.Browser(new IntPtr(int.Parse(args[1])));
-            Console.WriteLine(result==null?"not visible":result.Bounds.ToString());return;
-        }
-        if(args.Length>0 && args[0]=="link-peer-test"){Drift.CheckPeer(args);return;}
-        if(args.Length>0 && args[0]=="test"){try{Drift.Test();}catch(Exception ex){Console.WriteLine(ex);Environment.ExitCode=1;}return;}
         using(var connect=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Pair.14"))
         using(var open=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Settings.3D"))
         using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Snowfall.Stop.3D")){
@@ -2446,13 +1982,16 @@ class Snow : Window {
 
 // The Physics2D library is an embedded, unmodified NuGet binary.
 class Boot {
-    [STAThread] static void Main(string[] args){
+    internal static void ResolveDependencies(){
         AppDomain.CurrentDomain.AssemblyResolve+=delegate(object sender,ResolveEventArgs e){
             string name=new System.Reflection.AssemblyName(e.Name).Name;
             if(name!="Aether.Physics2D"&&name!="QRCoder")return null;
             using(var s=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".dll"))
             using(var r=new BinaryReader(s))return System.Reflection.Assembly.Load(r.ReadBytes((int)s.Length));
         };
+    }
+    [STAThread] static void Main(string[] args){
+        ResolveDependencies();
         Snow.Main(args);
     }
 }
@@ -3313,22 +2852,6 @@ sealed partial class WeatherDesk : Window {
         if(!active)particleCount.Text="目前使用 2D，開啟 3D 後即可進入試驗場";
         else if(particleCount.Text.StartsWith("目前使用 2D"))particleCount.Text="3D 模擬已開啟";
     }
-    internal void VerifySwitch(){
-        if(model.Is("volume")||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
-            throw new Exception("2D default");
-        SetMode(true);SelectPage(4);
-        if(pageSwitch.IsChecked!=true||!laboratory.IsEnabled||!model.Is("volume"))
-            throw new Exception("3D header");
-        SetMode(false);
-        if(pageSwitch.IsChecked!=false||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
-            throw new Exception("3D page");
-        model.Set("volume",1);SyncMode();
-        if(modeSwitch.IsChecked!=true||pageSwitch.IsChecked!=true)throw new Exception("3D tray");
-        model.Reset(4);SelectPage(4);
-        if(model.Is("volume")||modeSwitch.IsChecked!=false||laboratory.IsEnabled)
-            throw new Exception("3D reset");
-        Console.WriteLine("PASS 2D default, synced 3D controls, lab availability and reset");
-    }
     public void RefreshPage(){SelectPage(page);}
     public void VolumeStatus(string status){if(page==4&&model.Is("volume")&&particleCount.Text!=status)particleCount.Text=status;}
     public void SaveStatus(string s){save.Text=s;save.Foreground=Ink(s.Contains("無法")?"#FFB385":"#9AB7CC");}
@@ -3341,265 +2864,10 @@ sealed partial class WeatherDesk : Window {
         string msg=paused?"繼續雪景":"暫停雪景";
         if((string)pause.Content!=msg){pause.Content=msg;AutomationProperties.SetName(pause,msg);}
     }
-    internal void Snapshot(int n,string file){
-        SelectPage(n);State(n==2?"晴天":n==1?"暴風雪":"一般飄雪",false);
-        root.Measure(new Size(916,622));root.Arrange(new Rect(0,0,916,622));root.UpdateLayout();
-        var bitmap=new RenderTargetBitmap(1145,778,120,120,PixelFormats.Pbgra32);
-        bitmap.Render(root);
-        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
-        using(var stream=File.Create(file))png.Save(stream);
-    }
-}
-partial class Drift {
-    static void TestWater(){
-        foreach(int fps in new[]{24,60,120}){
-            var scene=new Drift(1280,672){Automatic=false,OutletHeight=fps==60?48:0};
-            scene.Track(new Rect(106,304,942,112));
-            scene.Windows(new List<Pane>{new Pane{id=(IntPtr)29,bounds=new Rect(86,465,980,84)}});
-            scene.Mature();scene.StartSun();
-            var q=new Orb{x=472,y=105,r=24,loose=492};
-            scene.balls.Add(q);scene.Grab(q,new Point(q.x,q.y));
-            double initial=q.Mass+scene.floor.Total()+scene.edges[0].Total()+scene.rim.Total();
-            double peak=0;
-            for(int k=0;k<fps*20;k++){
-                scene.Step(1.0/fps,-80,-80);
-                double remain=scene.floor.Total()+scene.edges[0].Total()+scene.rim.Total();
-                if(scene.balls.Contains(q))remain+=q.Mass;
-                double moving=scene.InTransit();peak=Math.Max(peak,moving);
-                if(Math.Abs(initial-remain-scene.generated)>.001||Math.Abs(scene.generated-moving-scene.west-scene.east)>.001)
-                    throw new Exception("water budget "+k+" "+(initial-remain-scene.generated));
-            }
-            if(scene.caughtDrops<5||scene.dripCount<50||peak<15000||scene.west<initial*.15||scene.east<initial*.15||Math.Abs(scene.west+scene.east-initial)>.01||scene.InTransit()>.01)
-                throw new Exception("outlet or pool "+scene.west+" "+scene.east+" "+scene.InTransit());
-            Console.WriteLine("PASS runoff {0} fps, {1} drops, {2} landed on lower windows, total {3:F2} left {4:F2} right {5:F2}",
-                fps,scene.dripCount,scene.caughtDrops,initial,scene.west,scene.east);
-        }
-        var off=new Drift(1200,680){Automatic=false};
-        off.options.Set("settle",0);off.options.Set("flakes",240);off.Configure();off.StartStorm(225,300);
-        for(int n=0;n<500;n++)off.Step(.02,100,10);
-        if(off.floor.Total()!=0)throw new Exception("disabled accumulation");
-        off.options.Set("gravity",165);off.options.Set("flow",650);off.options.Set("auto",0);
-        off.Configure();off.StartSun();
-        if(Math.Abs(off.world.Gravity.Y*Scale-Gravity*1.65)>.01||off.flowSpeed!=650||off.Automatic)
-            throw new Exception("live change");
-        var center=new Drift(1000,500);
-        center.MeltOn(center.floor,500,5000);
-        center.Flow(.02);
-        if(center.east!=0||center.west!=0||center.InTransit()<4999)throw new Exception("premature exit");
-        for(int n=0;n<300;n++)center.Flow(.02);
-        if(Math.Abs(center.east-2500)>.0001||Math.Abs(center.west-2500)>.0001)throw new Exception("asymmetric");
-        Console.WriteLine("PASS accumulation switch, live gravity, independent flow and two outlets");
-        string temp=Path.Combine(Environment.CurrentDirectory,"settings-test11.ini");
-        try{
-            var t=new Tuning();
-            foreach(var entry in Tuning.Options)t.Set(entry.key,entry.max);
-            if(!t.Save(temp))throw new Exception("settings create");
-            var round=Tuning.Read(temp);
-            foreach(var entry in Tuning.Options)if(round[entry.key]!=entry.max)throw new Exception(entry.key);
-            round.Reset(2);
-            if(round["height"]!=120||round["flow"]!=260||!round.Save(temp))throw new Exception("page reset");
-            File.AppendAllText(temp,"flow=-9999\nheight=9999\nunknown=20\ncalm=oops\n");
-            round=Tuning.Read(temp);
-            if(round["flow"]!=70||round["height"]!=120||round["calm"]!=90)throw new Exception("range validation");
-            if(!round.Is("volume"))throw new Exception("3D setting lost");
-            round.Set("volume",0);
-            if(!round.Save(temp)||Tuning.Read(temp).Is("volume"))throw new Exception("2D setting lost");
-            Console.WriteLine("PASS {0} settings saved, loaded, reset per page and range checked",Tuning.Options.Length);
-        }finally{if(File.Exists(temp))File.Delete(temp);}
-    }
-}
-partial class Drift {
-    static void TestMovingWindows(){
-        foreach(bool remove in new[]{false,true}){
-            var desk=new Drift(1100,660){Automatic=false};
-            var high=new Pane{id=(IntPtr)881,bounds=new Rect(55,110,350,90)};
-            var low=new Pane{id=(IntPtr)882,bounds=new Rect(15,315,460,100)};
-            var both=new List<Pane>{high,low};
-            desk.Windows(both);
-            var bank=desk.windows[high.id];var lower=desk.windows[low.id];
-            for(int i=0;i<=320;i++)bank.snow[i]=7+3*Math.Sin(i*.04);
-            double start=bank.Total();
-            var ball=new Orb{r=11,x=231,y=bank.y-21,bed=bank};desk.balls.Add(ball);
-            double originalBallMass=ball.Mass;
-            if(remove)both.RemoveAt(0);else high.bounds.Offset(560,0);
-            desk.Windows(both);
-            double falling=0;foreach(var f in desk.fragments)falling+=f.volume;
-            if(bank.Total()>.0001||Math.Abs(falling-start)>.0001||ball.x!=231||ball.bed!=null)
-                throw new Exception("window carried detached material");
-            desk.Evolve(.13);
-            if(desk.fragments.Count==0||ball.y<95||lower.Total()>0)throw new Exception("floating bank");
-            for(int tick=0;tick<180;tick++)desk.Evolve(1.0/60);
-            double final=lower.Total()+desk.floor.Total();
-            foreach(var q in desk.balls)final+=q.Mass;
-            foreach(var piece in desk.fragments)final+=piece.volume;
-            if(desk.fragments.Count!=0||Math.Abs(final-start-originalBallMass)>.001||lower.Total()<start*.93)
-                throw new Exception("falling window snow "+final+" expected "+(start+originalBallMass)+
-                    " remaining "+desk.fragments.Count+" lower "+lower.Total()+" balls "+desk.balls.Count);
-        }
-        var sample=new Drift(950,510){Automatic=false};
-        sample.Track(new Rect(120,182,420,100));
-        var ridge=sample.rim;ridge.snow[96]=11;ridge.snow[270]=9;
-        double mass=ridge.Total(),x0=ridge.x;
-        sample.Track(new Rect(121,182,420,100));
-        if(Math.Abs(ridge.snow[96]-11)>.01||ridge.x!=x0+1)throw new Exception("static friction");
-        sample.Track(new Rect(280,182,420,100));
-        double balance=ridge.Total();foreach(var f in sample.fragments)balance+=f.volume;
-        if(sample.fragments.Count==0||ridge.Total()<=0||ridge.snow[270]>.001||Math.Abs(balance-mass)>.001)
-            throw new Exception("slip on moving input");
-        Console.WriteLine("PASS 2D moving, resized and removed windows, lower catch, loose ball and input friction");
-    }
-    static void TestContact(){
-        TestMovingWindows();
-        int self=System.Diagnostics.Process.GetCurrentProcess().Id;
-        IntPtr desk=(IntPtr)819;
-        if(!Pane.IncludeProcess(self,desk,desk)||Pane.IncludeProcess(self,(IntPtr)117,desk)||
-            Pane.IncludeProcess(self,(IntPtr)117,IntPtr.Zero)||!Pane.IncludeProcess(self+1,(IntPtr)117,desk))
-            throw new Exception("settings HWND whitelist");
-        var top=new Drift(1280,672){Automatic=false};
-        var settings=new Pane{id=desk,bounds=new Rect(182,32,916,622)};
-        top.Windows(new List<Pane>{settings});
-        var ledge=top.windows[desk];double midway=0;
-        for(int i=0;i<1800;i++){
-            top.Step(1.0/60,-200,-200);
-            if(i==360)midway=ledge.Total();
-        }
-        if(midway<=0||ledge.Total()<=midway)throw new Exception("desk progress");
-        double old=ledge.Total();
-        settings.bounds.Offset(-90,128);
-        top.Windows(new List<Pane>{settings});
-        double falling=0;foreach(var f in top.fragments)falling+=f.volume;
-        if(top.windows[desk]!=ledge||ledge.y!=160.5||ledge.Total()>.001||Math.Abs(old-falling)>.001)
-            throw new Exception("panel move");
-        top.Evolve(.8);
-        if(ledge.Total()<old*.6)throw new Exception("panel catch");
-        for(int i=0;i<48;i++)top.Step(1.0/60,230+i*4,155);
-        if(top.balls.Count!=1||top.balls[0].bed!=ledge||top.balls[0].r<8)throw new Exception("panel interaction");
-        settings.bounds.Offset(0,-128);top.Windows(new List<Pane>{settings});
-        top.Evolve(.28);
-        if(top.balls[0].bed!=null||top.balls[0].y<34)throw new Exception("top jam");
-        Console.WriteLine("PASS panel HWND, progressive cover, moving ledge catch, rolling and low clearance release");
-        foreach(int sign in new[]{-1,1})foreach(int scenario in new[]{0,1,2,3,4,5}){
-            var field=new Drift(1000,680){Automatic=false};
-            if(scenario==4)field.shatter=2.2;
-            if(scenario==5)field.shatter=.45;
-            double v=scenario==0?110:scenario==1?80:scenario==4?790:scenario==5?355:990;
-            double start=scenario==3?64:23;
-            var q=new Orb{x=sign<0?start:1000-start,y=270,r=20,v=sign*v,u=scenario==1?810:0};
-            double total=q.Mass;field.balls.Add(q);
-            if(scenario==3){
-                field.Grab(q,new Point(q.x,q.y));
-                field.Drag(new Point(q.x+sign*800,q.y),.016);
-            }
-            field.Evolve(.092);
-            bool smash=scenario==2||scenario==3||scenario==5;
-            if(field.contactsSeen==0||(field.breaks>0)!=smash)
-                throw new Exception("wall "+sign+" case "+scenario+" v "+q.v+" hit "+field.contactsSeen+" broke "+field.breaks);
-            if(smash){
-                if(field.held!=null||field.pull!=null||field.fragments.Count==0||field.balls.Count>0)
-                    throw new Exception("wall joint release");
-                foreach(var f in field.fragments)if(f.v*sign>1)throw new Exception("outward shrapnel");
-                field.Evolve(3);
-                if(Math.Abs(field.floor.Total()-total)>.001||field.fragments.Count>0)throw new Exception("wall budget");
-            }
-        }
-        Console.WriteLine("PASS 12 wall cases, gentle, glancing, hard, held and variable strength, mass returned");
-        foreach(int side in new[]{-1,1}){
-            var d=new Drift(800,440){Automatic=false};
-            double x=side<0?104:696;
-            var q=new Orb{x=x,y=174,r=24};
-            d.balls.Add(q);d.Grab(q,new Point(x,174));
-            for(int i=0;i<150;i++){
-                d.Drag(new Point(x+side*Math.Min(104,i),174),1.0/60);
-                d.Evolve(1.0/60);
-            }
-            if(d.breaks!=0||d.held!=q||d.contactsSeen<5)throw new Exception("continuous hand pressure");
-            d.Release();d.Evolve(.1);
-            if(d.breaks>0||Math.Abs(q.v)>20)throw new Exception("wall launch");
-        }
-        Console.WriteLine("PASS slow drag into each wall and steady pressure without shattering");
-        for(int n=0;n<4;n++){
-            serial=15;
-            var d=new Drift(1280,672){Automatic=false};
-            d.Track(new Rect(210,482,900,110));d.Mature();
-            double dt=1.0/(n==1?30:60),travel=0,slip=0;
-            double speed=n==3?780:300;
-            Orb q=null;
-            for(int i=0;i*dt<=Math.Min(1.55,515/speed);i++){
-                double t=i*dt,x=340+speed*t;
-                if(n==2&&t>.8)x=580-(t-.8)*280;
-                double before=q==null?0:q.x,a=q==null?0:q.angle,r=q==null?0:q.r;
-                d.Step(dt,x,476);
-                if(q==null){if(d.balls.Count>0)q=d.balls[0];continue;}
-                double distance=q.x-before,turn=(q.angle-a)*.5*(q.r+r);
-                if(t>.07&&q.bed==d.rim){
-                    travel+=Math.Abs(distance);slip+=Math.Abs(distance-turn);
-                }
-            }
-            if(travel<280||slip>travel*.055||d.balls.Count!=1)throw new Exception("roll or stick "+n);
-            Console.WriteLine("PASS rolling {0}, travel {1:F1}, relative slip {2:F2}%",n,travel,100*slip/travel);
-        }
-    }
-    static void TestWaterPhysics(){
-        var sponge=new Drift(960,515){Automatic=false};
-        for(int j=0;j<=320;j++)sponge.floor.snow[j]=24;
-        for(int j=112;j<=208;j++)sponge.MeltOn(sponge.floor,j*3,92);
-        for(int k=0;k<16;k++)sponge.Flow(.016);
-        double heldWater=0;
-        for(int i=0;i<=320;i++)heldWater+=sponge.soaked[i];
-        if(heldWater<sponge.generated*.72||Math.Abs(sponge.generated-sponge.InTransit()-sponge.west-sponge.east)>.0001)
-            throw new Exception("porosity "+heldWater);
-        Console.WriteLine("PASS pore absorption {0:F1}% after 0.256 s",100*heldWater/sponge.generated);
-        foreach(int dir in new[]{-1,1}){
-            var basin=new Drift(960,515){Automatic=false,OutletHeight=45};
-            for(int j=106;j<=124;j++)basin.floor.snow[j]=basin.floor.snow[320-j]=38;
-            for(int j=128;j<=192;j++)basin.MeltOn(basin.floor,j*3,basin.liquidUnit*10);
-            for(int k=0;k<80;k++)basin.Flow(.018);
-            double contained=0;
-            for(int j=115;j<=205;j++)contained+=basin.pond[j];
-            if(contained<basin.generated*.91)throw new Exception("leaking dam "+contained/basin.generated);
-            for(int j=136;j<=184;j++)
-                if(Math.Abs(basin.head[j]-basin.head[160])>1.2||basin.head[j]<7)
-                    throw new Exception("water climbing banks");
-            for(int j=106;j<=124;j++)basin.floor.snow[dir<0?j:320-j]=2.25;
-            for(int k=0;k<320;k++)basin.Flow(.018);
-            double near=dir>0?basin.east:basin.west,far=dir>0?basin.west:basin.east;
-            if(near<basin.generated*.20||far>near*.10)throw new Exception("overtop "+dir+" "+near+" "+far);
-            for(int j=0;j<=320;j++)basin.floor.snow[j]=0;
-            for(int k=0;k<490;k++)basin.Flow(.018);
-            double remaining=basin.InTransit();
-            if(Math.Abs(basin.generated-basin.east-basin.west)>.0001||remaining>.0001)
-                throw new Exception("barrier cleared "+remaining);
-            Console.WriteLine("PASS blocked {0:F1}%, lower sill {1} spilled {2:F0}, far side {3:F0}, drained after thaw",100*contained/basin.generated,dir,near,far);
-        }
-        var pool=new Drift(960,515){Automatic=false};
-        for(int j=0;j<NWater;j++)pool.MeltOn(pool.floor,j*3,pool.liquidUnit*9);
-        var q=new Orb{x=480,y=506,r=8,u=300};
-        pool.balls.Add(q);pool.Fit(q);pool.Displace();
-        if(pool.excludedDepth[160]<.8||Math.Abs(pool.generated-pool.InTransit())>.001)throw new Exception("immersed volume");
-        pool.Evolve(FixedDt);
-        if(q.u>=300||pool.velocity[160]>=0||pool.velocity[161]<=0)throw new Exception("water displacement");
-        pool.drops.Add(new WaterDrop{x=480,y=499,amount=1600,r=2.2,vy=690});
-        pool.generated+=1600;pool.Flow(.02);
-        if(pool.splashes<2||pool.drops.Count!=2||Math.Abs(pool.generated-pool.InTransit()-pool.east-pool.west)>.0001)
-            throw new Exception("impact");
-        Console.WriteLine("PASS immersion drag, displaced liquid, impact ripple, real spray budget");
-        foreach(int speed in new[]{70,650}){
-            var test=new Drift(1230,680){Automatic=false,OutletHeight=60,flowSpeed=speed,gravityScale=2.3};
-            for(int j=0;j<NWater;j++)test.floor.snow[j]=Math.Max(0,20*Math.Cos(j*.14));
-            for(int k=0;k<90;k++){
-                test.MeltOn(test.floor,k*53%1230,7150);
-                test.Flow(k%2==0?.08:.007);
-                double remain=test.InTransit();
-                if(double.IsNaN(remain)||Math.Abs(remain+test.west+test.east-test.generated)>.0001)throw new Exception("large step");
-                for(int j=0;j<NWater;j++)if(test.pond[j]<-1e-8||test.soaked[j]<-1e-8||test.seep[j]<-1e-8)throw new Exception("negative volume");
-            }
-        }
-        Console.WriteLine("PASS runoff at 70/650, high gravity, variable steps and no negative volumes");
-    }
 }
 // Each worker owns exactly one native world. UI requests are coalesced,
 // so a slower high-resolution solve never creates a growing frame queue.
-sealed class Volume3 : IDisposable {
+sealed partial class Volume3 : IDisposable {
     [StructLayout(LayoutKind.Sequential)]
     internal struct Frame {
         public float dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
@@ -3799,37 +3067,6 @@ sealed class Volume3 : IDisposable {
     public void Dispose(){
         lock(sync){if(stopped)return;stopped=true;signal.Set();}
     }
-    internal static void Verify(){
-        Check();
-        var o=new Tuning();
-        var quick=Settings(o);
-        if(quick.fast!=1||quick.spacing!=7||quick.depth!=36||quick.loops!=2)throw new Exception("smooth defaults");
-        o.Set("smooth3",0);var f=Settings(o);
-        if(f.fast!=0||f.spacing!=5||f.depth!=54||f.loops!=3)throw new Exception("quality restoration");
-        var rails=new[]{new Ledge{x0=56,x1=362,y=205,z1=f.depth,baseX=56,span=306,key=31}};
-        var flares=new Sphere[48];Stats info=new Stats();
-        IntPtr cache=snow_create(416,280,f.depth,f.spacing);
-        if(cache==IntPtr.Zero)throw new Exception("volume creation");
-        try{
-            f.dt=.04f;
-            for(int i=0;i<135;i++)if(snow_run(cache,ref f,rails,1,flares,48,out info)<0)throw new Exception("solver");
-            var raster=new int[416*280];int over=0,under=0;
-            if(snow_pixels(cache,raster,416,280)==0)throw new Exception("render");
-            for(int i=0;i<raster.Length;i++)if(raster[i]!=0){
-                if(i/416>=180&&i/416<=207)over++;else if(i/416>=250)under++;
-            }
-            if(info.live<100||over<100||under<100||info.zmax-info.zmin<f.depth*.65)throw new Exception("spatial readback");
-            Console.WriteLine("PASS 3D native ABI, {0} grains, depth span {1:F1}, rendered ledge and ground {2}/{3}",info.live,info.zmax-info.zmin,over,under);
-        }finally{snow_destroy(cache);}
-        using(var worker=new Volume3(416,280,416,280)){
-            int k=0;while(k++<800&&worker.Last.steps<4){
-                worker.Update(f,rails);Thread.Sleep(4);
-                if(worker.Error!=null)throw new Exception(worker.Error);
-            }
-            if(worker.Last.steps<4)throw new Exception("background solver");
-        }
-        Console.WriteLine("PASS independent worker and WPF frame transfer");
-    }
 }
 partial class Drift {
     Volume3 fluid;
@@ -3857,58 +3094,6 @@ partial class Drift {
         }
     }
     bool volumeError;
-    // Advance an isolated desktop through the real frame queue. No pointer
-    // events are sent to the operating system by this test.
-    static void TestVolumeFrame(Drift desk,double x,double y){
-        desk.Step(.04,x,y);
-        var timeout=System.Diagnostics.Stopwatch.StartNew();
-        while(!desk.fluid.Receive()){
-            if(desk.fluid.Error!=null||timeout.ElapsedMilliseconds>4000)
-                throw new Exception("3D desktop frame: "+desk.fluid.Error);
-            Thread.Sleep(1);
-        }
-    }
-    static void VerifyDesktop(){
-        VerifyDesktop(false);VerifyDesktop(true);
-    }
-    static void VerifyDesktop(bool fast){
-        var config=new Tuning();
-        config.Set("smooth3",fast?1:0);
-        if(config.Is("volume"))throw new Exception("unexpected 3D default");
-        config.Set("volume",1);
-        var desk=new Drift(640,404,config){Automatic=false};
-        try{
-            desk.Track(new Rect(90,270,460,93));
-            desk.Windows(new List<Pane>{new Pane{id=(IntPtr)18,bounds=new Rect(75,126,485,100)}});
-            for(int i=0;i<120;i++)TestVolumeFrame(desk,-100,-100);
-            if(desk.fluid==null||desk.fluid.Reduced!=fast||desk.fluid.Last.live<150||desk.fluid.Last.zmax-desk.fluid.Last.zmin<(fast?23:29))
-                throw new Exception("desktop particles");
-            for(int i=0;i<25;i++)TestVolumeFrame(desk,130+10*i,122);
-            if(desk.fluid.Balls.Length!=1||desk.fluid.Balls[0].x<320||desk.fluid.Balls[0].y>126)
-                throw new Exception("3D desktop swipe");
-            var q=desk.fluid.Balls[0];var center=new Point(q.x,q.y);
-            var hit=desk.Hit(center);
-            if(hit==null||hit.spatial!=q.key)throw new Exception("3D hit test");
-            desk.Grab(hit,center);
-            for(int i=0;i<14;i++){
-                var p=new Point(q.x-9*i,q.y);desk.Drag(p,.04);TestVolumeFrame(desk,p.X,p.Y);
-            }
-            var reversed=desk.fluid.Balls[0];
-            desk.Release();TestVolumeFrame(desk,-100,-100);
-            if(reversed.x>q.x-80||reversed.vx>=-60||desk.fluid.Balls[0].x>=reversed.x)
-                throw new Exception("3D desktop drag and release");
-            Console.WriteLine("PASS 3D desktop swipe, hit, reverse and coast, x={0:F1} -> {1:F1} -> {2:F1}",
-                              q.x,reversed.x,desk.fluid.Balls[0].x);
-            var previous=desk.fluid;
-            config.Set("volume",0);desk.Configure();desk.Step(.04,42,40);
-            if(desk.InVolume||!previous.WaitStopped(4000))throw new Exception("2D toggle");
-            config.Set("volume",1);desk.Configure();desk.Step(.04,42,40);
-            if(!desk.InVolume||desk.fluid==previous)throw new Exception("3D toggle");
-            previous=desk.fluid;config.Set("volume",0);desk.Configure();
-            if(!previous.WaitStopped(4000))throw new Exception("3D restart shutdown");
-            Console.WriteLine("PASS desktop input, window and floor feed, 3D/2D switch, restart and worker shutdown");
-        }finally{desk.CloseVolume();}
-    }
     public void CloseVolume(){
         if(fluid==null)return;
         held=null;fluid.OnFrame=null;fluid.Dispose();fluid=null;ids3.Clear();lastLeft=lastRight=0;
@@ -4003,7 +3188,7 @@ partial class Drift {
     }
 }
 
-sealed class VolumeLab : Window {
+sealed partial class VolumeLab : Window {
     static Brush ColorOf(string code){var b=(Brush)new BrushConverter().ConvertFromInvariantString(code);b.Freeze();return b;}
     readonly C.TextBlock title=new C.TextBlock{FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=ColorOf("#EDFAFF"),VerticalAlignment=VerticalAlignment.Center};
     readonly C.TextBlock status=new C.TextBlock{FontSize=13,Foreground=ColorOf("#A4C2DA"),VerticalAlignment=VerticalAlignment.Center};
@@ -4153,42 +3338,5 @@ sealed class VolumeLab : Window {
         stage.MouseLeftButtonUp+=delegate{stage.ReleaseMouseCapture();};
         root.Children.Add(stage);Content=root;tick.Tick+=delegate{Update();};
         Loaded+=delegate{tick.Start();};Closed+=delegate{tick.Stop();sim.Dispose();};
-    }
-    void Photograph(string file){
-        root.Measure(new Size(980,610));root.Arrange(new Rect(0,0,980,610));root.UpdateLayout();
-        var image=new RenderTargetBitmap(980,610,96,96,PixelFormats.Pbgra32);
-        image.Render(root);
-        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
-        using(var stream=File.Create(file))png.Save(stream);
-    }
-    internal static void Verify(){
-        var lab=new VolumeLab(new Tuning());
-        try{
-            for(int i=0;i<800&&lab.sim.Last.steps<3;i++){
-                lab.Update();Thread.Sleep(8);
-            }
-            if(lab.sim.Error!=null||lab.sim.Last.live<3000)throw new Exception("3D inspection window");
-            lab.paused=true;lab.manual=true;lab.pitch=.7;lab.yaw=.39;lab.dirty=true;lab.Update();
-            lab.Photograph("lab13.png");
-            Console.WriteLine("PASS 3D inspection window, counts and WPF render");
-            lab.switchScene();
-            for(int i=0;i<800;i++){
-                lab.Update();Thread.Sleep(6);
-                if(lab.sim.Last.water==0&&lab.sim.Last.steps>=20)break;
-            }
-            if(lab.sim.Last.water!=0||lab.sim.Last.snow<500||lab.sim.Balls.Length!=1)
-                throw new Exception("practice scene");
-            var ball=lab.sim.Balls[0];
-            lab.hand=PracticePoint(new Point(504+(ball.x-186)*.92*1008/372,
-                283.5+(ball.y-198*.74)*Math.Cos(PracticePitch)*.92*1008/372),1008,567);
-            lab.PickPractice();
-            if(lab.practiceGrab!=ball.key)throw new Exception("practice projection");
-            lab.practiceGrab=0;lab.Photograph("practice.png");
-            lab.switchScene();
-            if(lab.practice||lab.instruction!=1)throw new Exception("tank restart");
-            Console.WriteLine("PASS 3D practice scene, projected pickup and return to tank");
-        }finally{lab.Close();}
-        if(!lab.sim.WaitStopped(4000))throw new Exception("3D lab worker shutdown");
-        Console.WriteLine("PASS 3D lab worker shutdown");
     }
 }

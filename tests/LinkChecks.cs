@@ -11,8 +11,8 @@ partial class Drift {
     static void PairLocal(SnowLink left,SnowLink right){
         string key=SnowLink.NewKey();
         RequireLink(SnowLink.Normalize(SnowLink.FormatKey(key))==key,"code format");
-        left.Start(IPAddress.Loopback,null,1,key,0,0,true);
-        right.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,left.BoundPort,true);
+        left.StartLoopback(null,1,key,0);
+        right.StartLoopback(IPAddress.Loopback,-1,key,left.BoundPort);
         var watch=Stopwatch.StartNew();
         while((left.Route<=0||right.Route>=0)&&watch.ElapsedMilliseconds<3000){
             right.Pump(true);left.Pump(true);Thread.Sleep(2);
@@ -34,7 +34,7 @@ partial class Drift {
     }
     static void LaunchAcross(Drift field,SnowLink a,SnowLink b){
         int start=b.Received;
-        field.TestThrow();
+        field.LaunchTrial();
         for(int i=0;i<35&&b.Received==start;i++){
             if(field.InVolume)TestVolumeFrame(field,-90,-90);
             else field.Step(.02,-90,-90);
@@ -103,8 +103,8 @@ partial class Drift {
         RequireLink(!SnowLink.LocalNetwork(IPAddress.Any)&&!SnowLink.LocalNetwork(IPAddress.Loopback)&&
                     !SnowLink.LocalNetwork(IPAddress.Parse("203.0.113.4")),"address policy");
         using(var a=new SnowLink())using(var b=new SnowLink()){
-            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
-            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
+            a.StartLoopback(null,1,SnowLink.NewKey(),0);
+            b.StartLoopback(IPAddress.Loopback,-1,SnowLink.NewKey(),a.BoundPort);
             for(int i=0;i<12;i++){b.Pump(true);a.Pump(true);Thread.Sleep(3);}
             RequireLink(!a.Paired&&!b.Paired&&a.Route==0&&a.Peer=="","wrong key");
             RequireLink(a.Diagnosis!=null&&a.Diagnosis.Contains("配對碼不同"),"wrong key diagnosis");
@@ -152,8 +152,8 @@ partial class Drift {
         try{SnowLink.ForInvitation(n1,"10.44.0.55/AAAA",list);}catch(ArgumentException){self=true;}
         RequireLink(self,"self invitation");
         using(var a=new SnowLink())using(var b=new SnowLink()){
-            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
-            b.Start(IPAddress.Loopback,IPAddress.Loopback,1,SnowLink.NewKey(),0,a.BoundPort,true);
+            a.StartLoopback(null,1,SnowLink.NewKey(),0);
+            b.StartLoopback(IPAddress.Loopback,1,SnowLink.NewKey(),a.BoundPort);
             for(int i=0;i<10;i++){b.Pump(true);a.Pump(true);Thread.Sleep(2);}
             RequireLink(!a.Paired&&a.Route==0&&a.Diagnosis!=null&&a.Diagnosis.Contains("相同位置"),"same side warning");
         }
@@ -182,7 +182,7 @@ partial class Drift {
     // handshake or changing the production port and timeout.
     static void StartTestListener(SnowLink a,string key){
         for(int attempt=0;attempt<12;attempt++){
-            a.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            a.StartLoopback(null,1,key,0);
             if(a.HasTestListener)return;
             a.Dispose();
         }
@@ -192,7 +192,7 @@ partial class Drift {
         using(var a=new SnowLink())using(var b=new SnowLink()){
             string key=SnowLink.NewKey();
             StartTestListener(a,key);
-            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,a.BoundPort,true);
+            b.StartLoopback(IPAddress.Loopback,-1,key,a.BoundPort);
             a.TestStreamOnly();b.TestStreamOnly();
             var watch=Stopwatch.StartNew();
             while((a.Route==0||b.Route==0)&&watch.ElapsedMilliseconds<4500){
@@ -210,7 +210,7 @@ partial class Drift {
             b.Dispose();
             for(int j=0;j<20;j++){a.Pump(true);Thread.Sleep(2);}
             RequireLink(!a.Paired&&a.Route==0,"TCP disconnect");
-            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,a.BoundPort,true);
+            b.StartLoopback(IPAddress.Loopback,-1,key,a.BoundPort);
             b.TestStreamOnly();watch.Restart();
             while((a.Route==0||b.Route==0)&&watch.ElapsedMilliseconds<3500){
                 b.Pump(true);a.Pump(true);Thread.Sleep(2);
@@ -219,7 +219,7 @@ partial class Drift {
         }
         using(var a=new SnowLink())using(var b=new SnowLink()){
             StartTestListener(a,SnowLink.NewKey());
-            b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
+            b.StartLoopback(IPAddress.Loopback,-1,SnowLink.NewKey(),a.BoundPort);
             a.TestStreamOnly();b.TestStreamOnly();
             var watch=Stopwatch.StartNew();
             while(a.Diagnosis==null&&watch.ElapsedMilliseconds<2500){
@@ -240,7 +240,7 @@ partial class Drift {
             string key=Console.ReadLine();
             if(key==null||key.Length!=20)return;
             using(var peer=new SnowLink()){
-                peer.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,port,true);
+                peer.StartLoopback(IPAddress.Loopback,-1,key,port);
                 var desk=LocalScreen(peer,false,720,365);
                 var watch=Stopwatch.StartNew();
                 while(watch.ElapsedMilliseconds<6500){
@@ -263,7 +263,7 @@ partial class Drift {
     static void VerifyPeerProcess(){
         using(var peer=new SnowLink()){
             string key=SnowLink.NewKey();
-            peer.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            peer.StartLoopback(null,1,key,0);
             var start=new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,
                 "link-peer-test "+peer.BoundPort){UseShellExecute=false,CreateNoWindow=true,
                 WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardInput=true,RedirectStandardOutput=true};
@@ -274,7 +274,7 @@ partial class Drift {
                 var watch=Stopwatch.StartNew();
                 while(watch.ElapsedMilliseconds<9000){
                     peer.Pump(true);
-                    if(!sent&&peer.Route>0){screen.TestThrow();sent=true;}
+                    if(!sent&&peer.Route>0){screen.LaunchTrial();sent=true;}
                     Flight ball;
                     if(peer.Take(out ball)){
                         screen.Enter(ball);
@@ -291,5 +291,21 @@ partial class Drift {
                 Console.WriteLine("PASS two independent Snowfall processes over UDP loopback, both directions, one receipt per ball");
             }
         }
+    }
+}
+internal sealed partial class SnowLink {
+    bool offlineUdpTest;
+    partial void ResetTransport(){offlineUdpTest=false;}
+    partial void FilterDatagram(ref bool skip){skip=offlineUdpTest;}
+    internal void StartLoopback(IPAddress partner,int side,string key,int partnerPort){
+        if(partner!=null&&!IPAddress.IsLoopback(partner))throw new ArgumentException("loopback only");
+        Open(IPAddress.Loopback,partner,side,key,0,partnerPort);
+    }
+    // Only available to the loopback regression test. This never modifies
+    // Windows firewall settings and never disables UDP for a LAN address.
+    internal bool HasTestListener{get{return Running&&IPAddress.IsLoopback(BoundAddress)&&listener!=null;}}
+    internal void TestStreamOnly(){
+        if(!Running||!IPAddress.IsLoopback(BoundAddress))throw new InvalidOperationException();
+        offlineUdpTest=true;nextConnect=0;
     }
 }

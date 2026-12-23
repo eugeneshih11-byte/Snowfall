@@ -10,3 +10,5 @@ native/*.dll
 *.raw
 *.mp4
 .vs/
+bin/
+obj/

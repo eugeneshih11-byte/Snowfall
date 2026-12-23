@@ -170,14 +170,14 @@ internal sealed partial class SnowLink : IDisposable {
     }
     public void Create(IPAddress local,string optionalPeer){
         IPAddress other=String.IsNullOrWhiteSpace(optionalPeer)?null:PeerAddress(optionalPeer);
-        Start(local,other,1,NewKey(),Port,Port,false);
+        Start(local,other,1,NewKey());
     }
     public void Join(IPAddress local,string invitation){
         string[] parts=invitation.Normalize(NormalizationForm.FormKC).Trim().Split('/');
         if(parts.Length!=2)throw new ArgumentException("請貼上左機的完整配對碼，包含 IP 和斜線。");
         IPAddress host=ParseAddress(parts[0]);
         if(local.Equals(host))throw new ArgumentException("這是本機的配對碼。請在右機貼上左邊那台電腦產生的完整配對碼。");
-        Start(local,host,-1,Normalize(parts[1]),Port,Port,false);
+        Start(local,host,-1,Normalize(parts[1]));
     }
     public void AimAt(string address){
         if(!Running||Side!=1||Paired)return;
@@ -186,12 +186,13 @@ internal sealed partial class SnowLink : IDisposable {
         DropStream();observed=null;began=watch.ElapsedMilliseconds;
         peer=other==null?null:new IPEndPoint(other,peerPort);remoteId=0;acknowledged=false;nextHello=0;
     }
-    internal void Start(IPAddress local,IPAddress other,int side,string key,int localPort,int partnerPort,bool test){
-        if((side!=1&&side!=-1)||(side==-1&&other==null))throw new ArgumentException("請先選擇左右位置。");
-        if(test){
-            if(!IPAddress.IsLoopback(local)||other!=null&&!IPAddress.IsLoopback(other))throw new ArgumentException("test endpoints");
-        }else if(!LocalNetwork(local)||(other!=null&&(!LocalNetwork(other)||other.Equals(local))))
+    void Start(IPAddress local,IPAddress other,int side,string key){
+        if(!LocalNetwork(local)||(other!=null&&(!LocalNetwork(other)||other.Equals(local))))
             throw new ArgumentException("請選擇不同電腦的區網 IP。");
+        Open(local,other,side,key,Port,Port);
+    }
+    void Open(IPAddress local,IPAddress other,int side,string key,int localPort,int partnerPort){
+        if((side!=1&&side!=-1)||(side==-1&&other==null))throw new ArgumentException("請先選擇左右位置。");
         key=Normalize(key);
         Dispose();Error=null;
         var next=new Socket(AddressFamily.InterNetwork,SocketType.Dgram,ProtocolType.Udp);
@@ -222,7 +223,9 @@ internal sealed partial class SnowLink : IDisposable {
             WriteStream(packet);
             if(active)return;
         }
-        if(offlineUdpTest)return;
+        bool skip=false;
+        FilterDatagram(ref skip);
+        if(skip)return;
         try{socket.SendTo(packet,peer);}
         catch(SocketException e){
             if(e.SocketErrorCode!=SocketError.WouldBlock&&e.SocketErrorCode!=SocketError.ConnectionReset)

@@ -6,7 +6,6 @@ try {
     & .\native\Native.ps1 dll
     Set-Location -LiteralPath $PSScriptRoot
     $out=New-Item -ItemType Directory -Force -Path .\dist
-    $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     $metaRoot=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata'
     $winmd=Get-ChildItem -LiteralPath $metaRoot -Directory | Where-Object {$_.Name -match '^\d+\.\d+\.\d+\.\d+$'} | Sort-Object {[version]$_.Name} -Descending | ForEach-Object {Join-Path $_.FullName 'Windows.winmd'} | Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
     if(!$winmd){throw 'The Windows 10 or 11 SDK is required.'}
@@ -24,16 +23,23 @@ try {
     $notices=Get-ChildItem -LiteralPath vendor\libdatachannel -Filter '*.txt' -File | Sort-Object Name | ForEach-Object {Get-Content -LiteralPath $_.FullName -Raw}
     $sourceNote='libdatachannel 0.25.0 (unmodified). Source: https://github.com/paullouisageneau/libdatachannel/tree/v0.25.0'
     (@($sourceNote)+$notices) -join ([Environment]::NewLine*2) | Set-Content -LiteralPath (Join-Path $out.FullName 'WebRTC-Notices.txt') -Encoding utf8
-    & "$fx\csc.exe" /nologo /platform:x64 /optimize+ /win32icon:src\Snowfall.ico /main:Boot /r:vendor\QRCoder.dll /resource:vendor\QRCoder.dll,QRCoder.dll /resource:phone\index.html,Snowfall.Phone.html /r:vendor\Aether.Physics2D.dll /resource:vendor\Aether.Physics2D.dll,Aether.Physics2D.dll /target:winexe /out:dist\Snowfall.exe /lib:"$fx\WPF" /r:"$winmd" /r:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll /r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll,PresentationFramework.dll,PresentationCore.dll,System.Xaml.dll,System.Windows.Forms.dll,System.Drawing.dll src\*.cs
-    if($LASTEXITCODE){throw 'Desktop build failed'}
+    function Build-DesktopProject([string]$project) {
+        & dotnet build $project -c Release "-p:WindowsMetadata=$winmd" --nologo
+        if($LASTEXITCODE){throw "Build failed for $project"}
+    }
+    Build-DesktopProject 'src\Snowfall.csproj'
+    Copy-Item -LiteralPath src\bin\Release\net48\Snowfall.exe -Destination $out.FullName -Force
     Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,vendor\QRCoder-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt -Destination $out.FullName -Force
     if($Test){
+        Build-DesktopProject 'tests\Snowfall.Tests.csproj'
+        $testDir='tests\bin\Release\net48'
+        Copy-Item -LiteralPath dist\SnowVolume.dll,dist\datachannel.dll -Destination $testDir -Force
+        $runner=(Resolve-Path -LiteralPath "$testDir\Snowfall.Tests.exe").Path
         $report=New-Item -ItemType Directory -Path .\validation -Force
         Set-Location -LiteralPath $report.FullName
-        $log=(& ..\dist\Snowfall.exe test | Out-String)
+        $log=(& $runner | Out-String)
         $log | Set-Content -LiteralPath .\desktop.log -Encoding utf8
         $log
         if($LASTEXITCODE -ne 0 -or $log -notmatch '(?m)^PASS complete\s*$'){throw 'Desktop tests failed'}
     }
 } finally { Pop-Location }
-
