@@ -1,5 +1,6 @@
 // Snowfall desktop and lab assembly. Components own their own buffers;
 // the scene owns the fixed clock, frame order and one worker pool.
+#include "BridgeLayout.h"
 #include "LedgeField.h"
 #include "GlobeSolver.h"
 #include "GrainSolver.h"
@@ -135,6 +136,9 @@ API int snow_pixels(Sim* sim, uint32_t* out, int width, int height) {
     } catch (...) {
         return 0;
     }
+}
+API int snow_field(const char* record, const char* member, int kind) {
+    return bridgeOffset(record, member, kind);
 }
 API int snow_abi() {
     return sizeof(Frame) * 1000000 + sizeof(Ledge) * 10000 + sizeof(Stats) * 100 + sizeof(Face);

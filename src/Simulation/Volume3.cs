@@ -117,10 +117,7 @@ sealed partial class Volume3 : IDisposable
     const string lib = "SnowVolume.dll";
 
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
-    static extern int snow_abi();
-
-    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
-    static extern int snow_flight_size();
+    static extern int snow_field(string record, string member, int kind);
 
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
     static extern int snow_enter(IntPtr p, ref Flight shot);
@@ -151,22 +148,40 @@ sealed partial class Volume3 : IDisposable
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
     static extern int snow_pixels(IntPtr p, [Out] int[] pixels, int width, int height);
 
-    static int Size(Type type)
+    static void VerifyLayout(Type type, string nativeName)
     {
-        return Marshal.SizeOf(type);
+        if (snow_field(nativeName, "", 0) != Marshal.SizeOf(type))
+            throw new InvalidOperationException("SnowVolume.dll layout " + nativeName);
+        var fields = type.GetFields(
+            System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic
+        );
+        foreach (var field in fields)
+        {
+            int kind =
+                field.FieldType == typeof(float) ? 1
+                : field.FieldType == typeof(int) ? 2
+                : -1;
+            string member = nativeName == "Ledge" && field.Name == "baseX" ? "base" : field.Name;
+            if (
+                snow_field(nativeName, member, kind) != Marshal.OffsetOf(type, field.Name).ToInt32()
+            )
+                throw new InvalidOperationException(
+                    "SnowVolume.dll layout " + nativeName + "." + member
+                );
+        }
     }
 
     internal static void Check()
     {
         if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, lib)))
             throw new FileNotFoundException(lib);
-        int stamp =
-            1000000 * Size(typeof(Frame))
-            + 10000 * Size(typeof(Ledge))
-            + 100 * Size(typeof(Stats))
-            + Size(typeof(Sphere));
-        if (stamp != snow_abi() || Size(typeof(Flight)) != snow_flight_size())
-            throw new InvalidOperationException("SnowVolume.dll ABI");
+        VerifyLayout(typeof(Frame), "Frame");
+        VerifyLayout(typeof(Ledge), "Ledge");
+        VerifyLayout(typeof(Stats), "Stats");
+        VerifyLayout(typeof(Sphere), "Face");
+        VerifyLayout(typeof(Flight), "Flight");
     }
 
     public static Frame Settings(Tuning o)

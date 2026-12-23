@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -8,9 +9,109 @@ using System.Windows.Media.Imaging;
 
 partial class Volume3
 {
+    [StructLayout(LayoutKind.Sequential)]
+    struct SwappedFace
+    {
+        public float y,
+            x,
+            r,
+            vx,
+            vy,
+            z,
+            vz;
+        public int key;
+    }
+
+    static void CheckImportContract()
+    {
+        bool detected = false;
+        try
+        {
+            VerifyLayout(typeof(SwappedFace), "Face");
+        }
+        catch (InvalidOperationException e)
+        {
+            detected = e.Message.StartsWith("SnowVolume.dll layout Face.");
+        }
+        if (!detected)
+            throw new Exception("same-size field swap escaped ABI check");
+        var valid = new Flight
+        {
+            r = 15,
+            y = .5f,
+            z = .5f,
+            vx = 24,
+        };
+        int cases = 0;
+        // Keep all values within the single-ball budget at this spacing.
+        // Vary one field per case, using a fresh scene so capacity cannot hide drift.
+        foreach (
+            var field in typeof(Flight).GetFields(
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+            )
+        )
+        {
+            foreach (
+                float n in new float[]
+                {
+                    float.NaN,
+                    float.PositiveInfinity,
+                    float.NegativeInfinity,
+                    -4201,
+                    -4200,
+                    -2300,
+                    -2000,
+                    -24,
+                    -7,
+                    -6,
+                    0,
+                    1,
+                    1.02f,
+                    7,
+                    23.99f,
+                    24,
+                    98,
+                    99,
+                    130,
+                    2000,
+                    2300,
+                    4200,
+                    4000000,
+                    4000001,
+                }
+            )
+            {
+                object copy = valid;
+                field.SetValue(copy, n);
+                var shot = (Flight)copy;
+                IntPtr test = snow_create(260, 260, 36, 7);
+                if (test == IntPtr.Zero)
+                    throw new Exception("probe scene");
+                try
+                {
+                    int result = snow_enter(test, ref shot);
+                    if (result != (shot.Fits(260, 260) ? 1 : 0))
+                        throw new Exception(
+                            "native/managed arrival mismatch " + field.Name + " " + n
+                        );
+                    cases++;
+                }
+                finally
+                {
+                    snow_destroy(test);
+                }
+            }
+        }
+        Console.WriteLine(
+            "PASS 95 ABI members, rejected same-size field swap and {0} flight boundary cases",
+            cases
+        );
+    }
+
     internal static void Verify()
     {
         Check();
+        CheckImportContract();
         var o = new Tuning();
         var quick = Settings(o);
         if (quick.fast != 1 || quick.spacing != 7 || quick.depth != 36 || quick.loops != 2)
