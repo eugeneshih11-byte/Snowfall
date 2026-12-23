@@ -33,7 +33,10 @@ static class TestProgram
         }
         try
         {
-            Drift.Test();
+            if (args.Length == 2 && args[0] == "--replay")
+                Drift.Replay(args[1]);
+            else
+                Drift.Test();
         }
         catch (Exception ex)
         {
