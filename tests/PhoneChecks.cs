@@ -3,6 +3,7 @@ using System.Net;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 
 partial class Drift {
     static byte[] PhonePacket(uint send,uint receipt,Flight shot){
@@ -29,7 +30,63 @@ partial class Drift {
             var body=new byte[data.Length-offset];Array.Copy(data.ToArray(),offset,body,0,body.Length);return body;
         }
     }
+    static void VerifyPhoneRecovery(){
+        using(var phone=new PhoneLink()){
+            phone.StartLoopback();
+            var url=new Uri(phone.Url);
+            var shortClient=new TcpClient();
+            shortClient.Connect(IPAddress.Loopback,url.Port);
+            shortClient.GetStream().WriteByte(71);
+            shortClient.Close();
+            RequireLink(PhoneRequest(url,null,"").Length>100&&phone.Running,"early close");
+            phone.StartLoopback();
+            url=new Uri(phone.Url);
+            RequireLink(PhoneRequest(url,null,"").Length>100&&phone.Running,"listener restart");
+        }
+        Console.WriteLine("PASS early phone disconnect followed by a valid page request and immediate restart");
+
+        var clients=new PhoneClients();
+        var closed=new TcpClient();
+        closed.Close();
+        int entered=0;
+        Action<TcpClient,IPAddress> fail=(client,address)=>{
+            Interlocked.Increment(ref entered);
+            throw new InvalidOperationException("single worker failure");
+        };
+        clients.Queue(closed,IPAddress.IsLoopback,fail);
+        RequireLink(SpinWait.SpinUntil(()=>clients.Active==0,3000)&&entered==0,"missing endpoint");
+
+        var listener=new TcpListener(IPAddress.Loopback,0);
+        var wait=new ManualResetEventSlim();
+        var sockets=new System.Collections.Generic.List<TcpClient>();
+        try{
+            listener.Start();
+            Func<TcpClient> open=()=>{
+                var peer=new TcpClient();
+                sockets.Add(peer);
+                peer.Connect((IPEndPoint)listener.LocalEndpoint);
+                return listener.AcceptTcpClient();
+            };
+            clients.Queue(open(),IPAddress.IsLoopback,fail);
+            RequireLink(SpinWait.SpinUntil(()=>clients.Active==0,3000)&&entered==1,"client exception containment");
+            for(int i=0;i<6;i++)clients.Queue(open(),IPAddress.IsLoopback,(client,address)=>wait.Wait(5000));
+            RequireLink(clients.Active==6,"phone capacity");
+            clients.Queue(open(),IPAddress.IsLoopback,fail);
+            RequireLink(entered==1&&clients.Active==6,"busy client rejected");
+            wait.Set();
+            RequireLink(SpinWait.SpinUntil(()=>clients.Active==0,4000),"release phone slots");
+            clients.Queue(open(),IPAddress.IsLoopback,(client,address)=>Interlocked.Increment(ref entered));
+            RequireLink(SpinWait.SpinUntil(()=>clients.Active==0,3000)&&entered==2,"next phone after failure");
+        } finally {
+            wait.Set();
+            foreach(var peer in sockets)peer.Close();
+            listener.Stop();
+            if(clients.Active==0)wait.Dispose();
+        }
+        Console.WriteLine("PASS closed endpoint, worker exception, six-client limit and capacity recovery");
+    }
     static void VerifyPhones(){
+        VerifyPhoneRecovery();
         foreach(int sign in new[]{1,-1})foreach(bool volume in new[]{false,true}){
             using(var net=new SnowLink())using(var mobile=net.Phone){
                 mobile.Place(sign);mobile.Tick(true,1);

@@ -20,7 +20,8 @@ internal sealed partial class PhoneLink : IDisposable {
     readonly Queue<Flight> departures=new Queue<Flight>();
     long seen,opened,lastShot;
     uint peer,lastReceived,seq;
-    int serial=1000000,side=1,workers;
+    int serial=1000000,side=1;
+    readonly PhoneClients clients=new PhoneClients();
     bool ready;
     byte sky;
     string key;
@@ -136,21 +137,19 @@ internal sealed partial class PhoneLink : IDisposable {
         }
     }
     void Accept(TcpListener listener,string host,Predicate<IPAddress> allowed){
+        Action<TcpClient,IPAddress> serve=(client,remote)=>Serve(client,listener,host,remote);
         try{
             for(;;){
-                var client=listener.AcceptTcpClient();
-                var remote=((IPEndPoint)client.Client.RemoteEndPoint).Address;
-                if(!allowed(remote)||Volatile.Read(ref workers)>=6){
-                    client.Close();continue;
+                try{
+                    clients.Queue(listener.AcceptTcpClient(),allowed,serve);
+                }catch(SocketException e) when(e.SocketErrorCode==SocketError.ConnectionReset||
+                                          e.SocketErrorCode==SocketError.ConnectionAborted){
+                    // A pending handshake can disappear before Accept returns.
+                    lock(gate)if(server!=listener)return;
                 }
-                Interlocked.Increment(ref workers);
-                ThreadPool.QueueUserWorkItem(delegate{
-                    try{using(client)Serve(client,listener,host);}
-                    catch(IOException){}catch(SocketException){}catch(ObjectDisposedException){}
-                    finally{Interlocked.Decrement(ref workers);}
-                });
             }
-        }catch(ObjectDisposedException){}catch(SocketException){}catch(InvalidOperationException){}
+        }catch(SocketException){}catch(InvalidOperationException){}
+        // A replaced listener may wake long after a new pairing has started.
         lock(gate)if(server==listener){Dispose();Message="網路已中斷，請重新選擇本機網路。";}
     }
     static void Reply(Stream s,int status,string mime,byte[] payload){
@@ -160,7 +159,8 @@ internal sealed partial class PhoneLink : IDisposable {
             "Connection: close\r\nContent-Type: "+mime+"\r\nContent-Length: "+payload.Length+"\r\n\r\n");
         s.Write(head,0,head.Length);s.Write(payload,0,payload.Length);
     }
-    void Serve(TcpClient client,TcpListener listener,string host){
+    void Serve(TcpClient client,TcpListener listener,string host,IPAddress remote){
+        lock(gate) if(server!=listener)return;
         client.ReceiveTimeout=1800;client.SendTimeout=1800;client.NoDelay=true;
         var s=client.GetStream();
         byte[] raw=new byte[8192];int used=0,end=-1;
@@ -199,7 +199,6 @@ internal sealed partial class PhoneLink : IDisposable {
                 int n=s.Read(data,k,size-k);if(n<=0)return;k+=n;
             }
             byte[] reply=null;
-            var remote=((IPEndPoint)client.Client.RemoteEndPoint).Address;
             MotionLink bridge=null;
             lock(gate){
                 if(server!=listener)return;
