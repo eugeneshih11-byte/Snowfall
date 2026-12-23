@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using static SnowPhysics;
 
-internal static partial class DesktopChecks
+internal static class PhysicsChecks
 {
     static void TestMovingWindows()
     {
@@ -97,7 +97,7 @@ internal static partial class DesktopChecks
         );
     }
 
-    static void TestContact()
+    internal static void TestContact()
     {
         TestMovingWindows();
         int self = System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -202,7 +202,7 @@ internal static partial class DesktopChecks
             if (smash)
             {
                 if (
-                    field.held != null
+                    field.Held != null
                     || field.Plane.Gesture.HasJoint
                     || field.Plane.Debris.Pieces.Count == 0
                     || field.Plane.Balls.Count > 0
@@ -239,7 +239,7 @@ internal static partial class DesktopChecks
                 d.Drag(new Point(x + side * Math.Min(104, i), 174), 1.0 / 60);
                 d.Plane.Evolve(1.0 / 60);
             }
-            if (d.Plane.Debris.Breaks != 0 || d.held != q || d.Plane.Contacts.ContactsSeen < 5)
+            if (d.Plane.Debris.Breaks != 0 || d.Held != q || d.Plane.Contacts.ContactsSeen < 5)
                 throw new Exception("continuous hand pressure");
             d.Release();
             d.Plane.Evolve(.1);

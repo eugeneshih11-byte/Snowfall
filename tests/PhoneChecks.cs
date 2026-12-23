@@ -4,8 +4,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using static LinkChecks;
 
-internal static partial class DesktopChecks
+internal static class PhoneChecks
 {
     static byte[] PhonePacket(uint send, uint receipt, Flight shot)
     {
@@ -143,7 +144,7 @@ internal static partial class DesktopChecks
         );
     }
 
-    static void VerifyPhones()
+    internal static void VerifyPhones()
     {
         VerifyPhoneRecovery();
         foreach (int sign in new[] { 1, -1 })
@@ -182,7 +183,7 @@ internal static partial class DesktopChecks
                     for (int i = 0; i < 36; i++)
                     {
                         if (volume)
-                            TestVolumeFrame(field, -99, -99);
+                            VolumeChecks.TestVolumeFrame(field, -99, -99);
                         else
                             field.Step(.02, -99, -99);
                         state = mobile.Exchange(empty, token);
@@ -223,7 +224,7 @@ internal static partial class DesktopChecks
                     );
                     if (volume)
                     {
-                        TestVolumeFrame(field, -99, -99);
+                        VolumeChecks.TestVolumeFrame(field, -99, -99);
                         var views = field.VolumeView.Solver.Balls;
                         RequireLink(
                             views.Length == 1

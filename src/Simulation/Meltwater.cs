@@ -20,7 +20,7 @@ internal sealed partial class Meltwater
     readonly Func<MotionFrame> readMotion;
     double gravityScale,
         flowSpeed;
-    bool allowWater;
+    internal bool Enabled { get; private set; }
 
     internal Meltwater(
         double width,
@@ -50,14 +50,14 @@ internal sealed partial class Meltwater
     {
         flowSpeed = speed;
         gravityScale = gravity;
-        if (allowWater && !enabled)
+        if (Enabled && !enabled)
             ClearWater();
-        allowWater = enabled;
+        Enabled = enabled;
     }
 
     internal void Shake(double jolt)
     {
-        if (!allowWater || generated <= 0)
+        if (!Enabled || generated <= 0)
             return;
         for (int i = 1; i < NWater; i++)
             if (pond[i - 1] + pond[i] > 0)
@@ -235,7 +235,7 @@ internal sealed partial class Meltwater
 
     internal void MeltOn(SnowSurface shelf, double x, double amount)
     {
-        if (!allowWater || amount <= 0)
+        if (!Enabled || amount <= 0)
             return;
         generated += amount;
         bool hidden = shelf.input && shelf != current() || !shelf.Open(x);
@@ -249,7 +249,7 @@ internal sealed partial class Meltwater
 
     internal void MeltOrb(Snowball q, double volume)
     {
-        if (!allowWater)
+        if (!Enabled)
             return;
         generated += volume;
         if (q.bed == floor || !Shown(q) || q.y + q.r >= h - 2)

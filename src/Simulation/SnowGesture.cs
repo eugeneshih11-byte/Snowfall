@@ -23,7 +23,7 @@ internal sealed class SnowGesture : ISnowballPointer
     readonly BodyWorld bodies;
     readonly SurfaceSet surfaces;
     readonly List<Snowball> balls;
-    public Snowball Held { get; internal set; }
+    public Snowball Held { get; private set; }
     internal bool HasJoint => pull != null;
     internal Snowball Driven => driven;
     double last = -1000,
@@ -52,12 +52,12 @@ internal sealed class SnowGesture : ISnowballPointer
             swept = null;
     }
 
-    internal void Retarget(Snowball small, Snowball big)
+    internal void Retarget(Snowball previous, Snowball next)
     {
-        if (driven == small)
-            driven = big;
-        if (swept == small)
-            swept = big;
+        if (driven == previous)
+            driven = next;
+        if (swept == previous)
+            swept = next;
     }
 
     internal void ResetStroke()

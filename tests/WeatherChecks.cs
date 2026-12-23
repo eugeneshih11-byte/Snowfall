@@ -1,9 +1,9 @@
 using System;
 using System.Windows;
 
-internal static partial class DesktopChecks
+internal static class WeatherChecks
 {
-    static void TestWeatherSwitches()
+    internal static void TestWeatherSwitches()
     {
         for (int mask = 0; mask < 8; mask++)
         {
@@ -71,7 +71,7 @@ internal static partial class DesktopChecks
         if (d.Sky.Gust <= 0 || d.Snowfall.Squall.Count == 0)
             throw new Exception("storm fixture");
         d.TargetStorm();
-        d.options.Set("storm", 0);
+        d.Settings.Set("storm", 0);
         d.Configure();
         if (d.Sky.Gust != 0 || d.Snowfall.Squall.Count != 0 || d.Sky.FocusDelay >= 0)
             throw new Exception("cancel wind");
@@ -99,13 +99,13 @@ internal static partial class DesktopChecks
         d.Grab(ball, new Point(ball.x, ball.y));
         if (d.Water.InTransit() < 5000 || d.Water.DropCount == 0)
             throw new Exception("wet fixture");
-        d.options.Set("water", 0);
+        d.Settings.Set("water", 0);
         d.Configure();
         if (
             d.Water.InTransit() != 0
             || d.Water.Generated != 0
             || d.Surfaces.Floor.snow[180] != 13
-            || d.held != ball
+            || d.Held != ball
         )
             throw new Exception("dry toggle");
         for (int i = 0; i < 8; i++)
@@ -117,7 +117,7 @@ internal static partial class DesktopChecks
             || d.Water.InTransit() != 0
         )
             throw new Exception("dry sun");
-        d.options.Set("water", 1);
+        d.Settings.Set("water", 1);
         d.Configure();
         if (d.Water.InTransit() != 0)
             throw new Exception("water resurrected");
@@ -125,7 +125,7 @@ internal static partial class DesktopChecks
         if (d.Water.Generated <= 0 || d.Water.InTransit() <= 0)
             throw new Exception("new water");
         double liquid = d.Water.InTransit();
-        d.options.Set("sun", 0);
+        d.Settings.Set("sun", 0);
         d.Configure();
         if (d.Sky.Heat != 0 || d.Water.InTransit() != liquid || d.WeatherName != "一般飄雪")
             throw new Exception("keep existing water");
@@ -133,7 +133,7 @@ internal static partial class DesktopChecks
         if (d.Sky.Heat != 0 || d.Sky.Gust != 0)
             throw new Exception("weather returned");
         d.Release();
-        d.options.Set("storm", 1);
+        d.Settings.Set("storm", 1);
         d.Configure();
         d.AdvanceWeather(5.1, 0, 0);
         d.AdvanceWeather(.05, 0, 0);
@@ -181,9 +181,9 @@ internal static partial class DesktopChecks
         foreach (int rise in new[] { 8, 92 })
         {
             var desk = new Drift(1280, 672);
-            desk.options.Set("rise", rise);
-            desk.options.Set("set", 100 - rise);
-            desk.options.Set("auto", 0);
+            desk.Settings.Set("rise", rise);
+            desk.Settings.Set("set", 100 - rise);
+            desk.Settings.Set("auto", 0);
             desk.Configure();
             for (int i = 0; i <= 320; i++)
                 desk.Surfaces.Floor.snow[i] = 25;
@@ -195,7 +195,7 @@ internal static partial class DesktopChecks
                 desk.Surfaces.Floor.snow[near] > 22
                 || desk.Surfaces.Floor.snow[320 - near] < 24.5
                 || desk.Water.Generated <= 0
-                || desk.Sky.SunY < desk.h * .91
+                || desk.Sky.SunY < desk.SceneHeight * .91
             )
                 throw new Exception(
                     "early melt "

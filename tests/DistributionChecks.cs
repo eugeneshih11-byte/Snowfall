@@ -33,6 +33,9 @@ internal static class DistributionChecks
             {
                 "Test",
                 "TestVolumeFrame",
+                "Replay",
+                "ReplayDesktop",
+                "ReplayVolume",
                 "VerifyPhones",
                 "VerifyLinks",
                 "VerifyPeerProcess",

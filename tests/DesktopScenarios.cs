@@ -9,9 +9,9 @@ using static SnowPhysics;
 using Dynamics = nkast.Aether.Physics2D.Dynamics;
 using PhysicsVector = nkast.Aether.Physics2D.Common.Vector2;
 
-internal static partial class DesktopChecks
+internal static class DesktopScenarios
 {
-    static void Mature(this Drift field)
+    internal static void Mature(this Drift field)
     {
         var surfaces = field.Surfaces;
         for (int i = 0; i < 500; i++)
@@ -78,7 +78,7 @@ internal static partial class DesktopChecks
             scene.Enter(
                 new Flight
                 {
-                    y = (float)((scene.Sky.SunY + offsets[n]) / scene.h),
+                    y = (float)((scene.Sky.SunY + offsets[n]) / scene.SceneHeight),
                     vx = 244,
                     r = 25,
                     z = .5f,
@@ -98,7 +98,7 @@ internal static partial class DesktopChecks
             }
             losses[n] = 25 - ball.r;
             if (
-                scene.held != ball
+                scene.Held != ball
                 || !scene.Plane.Gesture.HasJoint
                 || Math.Abs(ball.fitted - ball.r) > .23
             )
@@ -111,7 +111,7 @@ internal static partial class DesktopChecks
                     scene.Drag(new Point(scene.Sky.SunX, scene.Sky.SunY + 360), tick);
                     scene.Step(tick, scene.Sky.SunX, scene.Sky.SunY + 360);
                 }
-                if (scene.held == null || ball.r < start - 5 || ball.r >= start)
+                if (scene.Held == null || ball.r < start - 5 || ball.r >= start)
                     throw new Exception("moving away");
             }
             scene.Release();
@@ -145,7 +145,7 @@ internal static partial class DesktopChecks
             scene.Grab(ball, new Point(ball.x + 9, ball.y + 5));
             double dt = 1.0 / fps,
                 t = 0;
-            while (scene.held != null && t < 2)
+            while (scene.Held != null && t < 2)
             {
                 scene.Drag(new Point(scene.Sky.SunX, scene.Sky.SunY), dt);
                 scene.Step(dt, scene.Sky.SunX, scene.Sky.SunY);
@@ -154,7 +154,7 @@ internal static partial class DesktopChecks
             if (
                 t < .83
                 || t > .91
-                || scene.held != null
+                || scene.Held != null
                 || scene.Plane.Gesture.HasJoint
                 || ball.body != null
                 || scene.Plane.Balls.Count != 0
@@ -174,7 +174,7 @@ internal static partial class DesktopChecks
             scene.Grab(next, new Point(next.x, next.y));
             for (int i = 0; i < fps; i++)
                 scene.Step(dt, 30, 40);
-            if (scene.held != next || next.r != 25)
+            if (scene.Held != next || next.r != 25)
                 throw new Exception("fresh grab without sun");
             scene.Release();
             Console.WriteLine(
@@ -764,8 +764,8 @@ internal static partial class DesktopChecks
             lastSun = seasons.Sky.Heat > 0;
             if (lastGust && lastSun)
                 throw new Exception("overlapping sun and storm");
-            if (seasons.Atmosphere.PowderCount > 0)
-                peakAir = Math.Max(peakAir, seasons.Atmosphere.PowderCount);
+            if (seasons.Renderer.PowderCount > 0)
+                peakAir = Math.Max(peakAir, seasons.Renderer.PowderCount);
             if (i == 855)
                 snowAtEnd = seasons.Surfaces.Floor.Total();
             if (
@@ -831,17 +831,17 @@ internal static partial class DesktopChecks
             }
         }
         TestSolarPickup();
-        TestWeatherSwitches();
-        VerifyMotion();
-        VerifyFling();
-        TestContact();
-        TestWaterPhysics();
-        TestWater();
+        WeatherChecks.TestWeatherSwitches();
+        MotionChecks.VerifyMotion();
+        MotionChecks.VerifyFling();
+        PhysicsChecks.TestContact();
+        WaterChecks.TestWaterPhysics();
+        WaterChecks.TestWater();
         Volume3.Verify();
-        VerifyDesktop();
+        VolumeChecks.VerifyDesktop();
         VolumeLab.Verify();
-        VerifyLinks();
-        VerifyPhones();
+        LinkChecks.VerifyLinks();
+        PhoneChecks.VerifyPhones();
         var deskPreview = new WeatherDesk(new Tuning(), delegate { }, delegate(string name) { });
         deskPreview.VerifySwitch();
         deskPreview.VerifyWeatherControls();

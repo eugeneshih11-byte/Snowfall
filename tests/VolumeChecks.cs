@@ -92,11 +92,11 @@ partial class Volume3
     }
 }
 
-internal static partial class DesktopChecks
+internal static class VolumeChecks
 {
     // Advance an isolated desktop through the real frame queue. No pointer
     // events are sent to the operating system by this test.
-    static void TestVolumeFrame(Drift desk, double x, double y)
+    internal static void TestVolumeFrame(Drift desk, double x, double y)
     {
         desk.Step(.04, x, y);
         var timeout = System.Diagnostics.Stopwatch.StartNew();
@@ -108,7 +108,7 @@ internal static partial class DesktopChecks
         }
     }
 
-    static void VerifyDesktop()
+    internal static void VerifyDesktop()
     {
         VerifyDesktop(false);
         VerifyDesktop(true);

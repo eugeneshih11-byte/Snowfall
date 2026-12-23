@@ -145,7 +145,6 @@ internal sealed class WeatherCycle : ISnowWeather
 
     // Sunlight replaces all sources of precipitation. A visible wave of
     // thaw moves with the sun, and a shaded area still receives diffuse light.
-
     double calm = 5,
         untilSun = double.PositiveInfinity;
     internal double SunAge { get; private set; } = 1000;
@@ -195,8 +194,8 @@ internal sealed class WeatherCycle : ISnowWeather
         nextWeather = DayLength + calm;
     }
 
-    public bool Automatic = true;
-    public bool Strong;
+    internal bool Automatic { get; set; } = true;
+    internal bool Strong { get; set; }
     double nextWeather = 5;
     internal double Gust { get; private set; }
     internal double StormX { get; private set; }

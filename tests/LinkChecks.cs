@@ -8,9 +8,9 @@ using System.Threading;
 using System.Windows;
 using static SnowPhysics;
 
-internal static partial class DesktopChecks
+internal static class LinkChecks
 {
-    static void RequireLink(bool value, string detail)
+    internal static void RequireLink(bool value, string detail)
     {
         if (!value)
             throw new Exception("SnowLink " + detail);
@@ -50,7 +50,7 @@ internal static partial class DesktopChecks
         throw new Exception("no incoming snowball");
     }
 
-    static Drift LocalScreen(SnowLink peer, bool volume, double width, double height)
+    internal static Drift LocalScreen(SnowLink peer, bool volume, double width, double height)
     {
         var config = new Tuning();
         config.Set("volume", volume ? 1 : 0);
@@ -66,7 +66,7 @@ internal static partial class DesktopChecks
         for (int i = 0; i < 35 && b.Received == start; i++)
         {
             if (field.InVolume)
-                TestVolumeFrame(field, -90, -90);
+                VolumeChecks.TestVolumeFrame(field, -90, -90);
             else
                 field.Step(.02, -90, -90);
             a.Pump(true);
@@ -112,7 +112,7 @@ internal static partial class DesktopChecks
                 second.Enter(flight);
                 if (right3)
                 {
-                    TestVolumeFrame(second, -80, -80);
+                    VolumeChecks.TestVolumeFrame(second, -80, -80);
                     var orbs = second.VolumeView.Solver.Balls;
                     RequireLink(
                         orbs.Length == 1
@@ -155,7 +155,7 @@ internal static partial class DesktopChecks
                     var p = new Point(x, 175);
                     second.Drag(p, .04);
                     if (right3)
-                        TestVolumeFrame(second, p.X, p.Y);
+                        VolumeChecks.TestVolumeFrame(second, p.X, p.Y);
                     else
                         second.Step(.04, p.X, p.Y);
                 }
@@ -163,7 +163,7 @@ internal static partial class DesktopChecks
                 for (int i = 0; i < 25 && a.Received == 0; i++)
                 {
                     if (right3)
-                        TestVolumeFrame(second, -80, -80);
+                        VolumeChecks.TestVolumeFrame(second, -80, -80);
                     else
                         second.Step(.02, -80, -80);
                     b.Pump(true);
@@ -178,7 +178,7 @@ internal static partial class DesktopChecks
                 first.Enter(back);
                 if (left3)
                 {
-                    TestVolumeFrame(first, -90, -90);
+                    VolumeChecks.TestVolumeFrame(first, -90, -90);
                     RequireLink(
                         first.VolumeView.Solver.Balls.Length == 1
                             && first.VolumeView.Solver.Balls[0].x > 690
@@ -211,7 +211,7 @@ internal static partial class DesktopChecks
         }
     }
 
-    static void VerifyLinks()
+    internal static void VerifyLinks()
     {
         CheckScreenOrder();
         CheckFallback();

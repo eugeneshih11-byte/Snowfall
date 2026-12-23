@@ -9,20 +9,19 @@ using static SnowPhysics;
 internal sealed class Drift : FrameworkElement, ISurfaceMotion
 {
     readonly double w;
-    internal readonly double h;
+    readonly double h;
+    internal double SceneHeight => h;
     readonly ISnowballTransport link;
-    internal readonly Tuning options;
+    internal readonly Tuning Settings;
     internal readonly SurfaceSet Surfaces;
     internal readonly Meltwater Water;
     internal readonly WeatherCycle Sky;
     internal readonly Precipitation Snowfall;
-    internal readonly SkyRenderer Atmosphere;
+    internal readonly SceneRenderer Renderer;
     internal readonly PlanarScene Plane;
     internal readonly VolumeScene VolumeView;
-    readonly SnowRenderer renderer;
     MotionFrame motion = MotionFrame.Level;
-    bool allowWater = true;
-    public Geometry panelMask;
+    public Geometry PanelMask { get; set; }
 
     public Drift(
         double width,
@@ -34,17 +33,24 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
         link = connection;
         w = width;
         h = height;
-        options = values ?? new Tuning();
+        Settings = values ?? new Tuning();
         // These two streams are shared deliberately. Changing the order of their
         // draws changes how snow settles and where fragments land after an impact.
         var random = new Random(125);
         var wind = new Random(726);
         var balls = new List<Snowball>();
-        Surfaces = new SurfaceSet(w, h, options, this, FlingWindow, shelf => Plane.RemoveOn(shelf));
+        Surfaces = new SurfaceSet(
+            w,
+            h,
+            Settings,
+            this,
+            FlingWindow,
+            shelf => Plane.RemoveOn(shelf)
+        );
         Water = new Meltwater(
             w,
             h,
-            options,
+            Settings,
             Surfaces.Floor,
             Surfaces.Edges,
             balls,
@@ -52,22 +58,20 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
             () => Surfaces.Visible ? Surfaces.Rim : null,
             () => motion
         );
-        Snowfall = new Precipitation(w, h, options, Surfaces, random, wind);
-        Sky = new WeatherCycle(w, h, options, Water, wind, Snowfall.ClearStorm);
-        Atmosphere = new SkyRenderer(w, h, Surfaces, Sky, Snowfall);
-        renderer = new SnowRenderer(w, Snowfall.Flakes, balls, Surfaces.Shown, Water);
-        Plane = new PlanarScene(w, h, options, link, Surfaces, balls, Sky, Water, random);
-        VolumeView = new VolumeScene(w, h, this, options, values != null, link, Surfaces, Sky);
+        Snowfall = new Precipitation(w, h, Settings, Surfaces, random, wind);
+        Sky = new WeatherCycle(w, h, Settings, Water, wind, Snowfall.ClearStorm);
+        Plane = new PlanarScene(w, h, Settings, link, Surfaces, balls, Sky, Water, random);
+        Renderer = new SceneRenderer(w, h, Surfaces, Sky, Snowfall, Water, Plane);
+        VolumeView = new VolumeScene(w, h, this, Settings, values != null, link, Surfaces, Sky);
         Configure();
     }
 
     public void Configure()
     {
-        if (!options.Is("motion"))
+        if (!Settings.Is("motion"))
             motion = MotionFrame.Level;
-        Plane.Configure(options, motion);
-        allowWater = options.Is("water");
-        Water.Configure(Plane.GravityScale, options["flow"], allowWater);
+        Plane.Configure(Settings, motion);
+        Water.Configure(Plane.GravityScale, Settings["flow"], Settings.Is("water"));
         Sky.Configure();
         Surfaces.Configure(Water);
         VolumeView.Configure(Plane.Gesture.Release);
@@ -97,7 +101,7 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
         set => Water.OutletHeight = value;
     }
     ISnowballPointer Pointer => InVolume ? (ISnowballPointer)VolumeView : Plane.Gesture;
-    public Snowball held => Pointer.Held;
+    public Snowball Held => Pointer.Held;
 
     public Snowball Hit(Point p) => Pointer.Hit(p);
 
@@ -131,7 +135,7 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
 
     internal void Motion(MotionFrame frame)
     {
-        motion = options.Is("motion") ? frame : MotionFrame.Level;
+        motion = Settings.Is("motion") ? frame : MotionFrame.Level;
         Plane.SetGravity(motion);
         if (!InVolume && motion.jolt != 0)
             Plane.Shake(motion.jolt);
@@ -180,7 +184,7 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
         }
         Sky.AdvanceClock(dt);
         AdvanceWeather(InVolume ? VolumeView.WeatherInterval() : dt, mx, my);
-        Atmosphere.Sweep(dt);
+        Renderer.Sweep(dt);
         Snowfall.Advance(Sky, dt, motion, InVolume);
         if (InVolume)
             VolumeView.Step(dt, mx, my, ref motion);
@@ -189,70 +193,5 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
         InvalidateVisual();
     }
 
-    protected override void OnRender(DrawingContext g)
-    {
-        if (OutletHeight > 0)
-            g.PushClip(new RectangleGeometry(new Rect(0, 0, w, h)));
-        if (panelMask != null)
-            g.PushClip(panelMask);
-        Atmosphere.Draw(g);
-        if (InVolume)
-            VolumeView.Draw(g);
-        else
-            DrawPlanar(g);
-        if (panelMask != null)
-            g.Pop();
-        if (OutletHeight <= 0)
-            return;
-        g.Pop();
-        if (!allowWater)
-            return;
-        if (InVolume)
-            VolumeView.DrawOutlets(g, OutletHeight);
-        else
-            Water.DrawOutlets(g);
-    }
-
-    void DrawPlanar(DrawingContext g)
-    {
-        renderer.BeginFrame(Sky.Solar, Sky.AllowSun && Sky.SunAge < Sky.DayLength, Sky.Settling);
-        if (allowWater)
-            Water.DrawWater(g);
-        foreach (var q in Plane.Balls)
-        {
-            if (!Surfaces.Shown(q) || q.bed == null)
-                continue;
-            renderer.Lump(g, q);
-        }
-        if (panelMask != null)
-            g.Pop();
-        foreach (var q in Plane.Balls)
-            if (q.bed == null)
-                renderer.Lump(g, q);
-        renderer.DrawFragments(g, Plane.Debris.Pieces);
-        if (panelMask != null)
-            g.PushClip(panelMask);
-        if (allowWater)
-            Water.DrawPools(g, Sky.Solar, Sky.SunAge < Sky.DayLength);
-        foreach (var s in Surfaces.Edges)
-        foreach (var part in s.pieces)
-        {
-            g.PushClip(new RectangleGeometry(part));
-            renderer.ShelfArt(g, s);
-            g.Pop();
-        }
-        renderer.ShelfArt(g, Surfaces.Floor);
-        if (Surfaces.Visible)
-        {
-            if (Surfaces.Rim.pieces == null)
-                renderer.ShelfArt(g, Surfaces.Rim);
-            else
-                foreach (var part in Surfaces.Rim.pieces)
-                {
-                    g.PushClip(new RectangleGeometry(part));
-                    renderer.ShelfArt(g, Surfaces.Rim);
-                    g.Pop();
-                }
-        }
-    }
+    protected override void OnRender(DrawingContext g) => Renderer.Draw(g, PanelMask, VolumeView);
 }

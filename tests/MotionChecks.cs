@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Windows;
 using static SnowPhysics;
 
-internal static partial class DesktopChecks
+internal static class MotionChecks
 {
-    static void VerifyMotion()
+    internal static void VerifyMotion()
     {
         var filter = new MotionFilter();
         for (int i = 0; i <= 60; i++)
@@ -43,9 +43,9 @@ internal static partial class DesktopChecks
             if (input.ReadFrame().side != 0 || input.ReadFrame().jolt != 0)
                 throw new Exception("disabled shake");
             var d = new Drift(860, 426);
-            d.options.Set("auto", 0);
-            d.options.Set("settle", 0);
-            d.options.Set("motion", 1);
+            d.Settings.Set("auto", 0);
+            d.Settings.Set("settle", 0);
+            d.Settings.Set("motion", 1);
             d.Configure();
             var q = new Snowball
             {
@@ -71,7 +71,7 @@ internal static partial class DesktopChecks
             if (q.u > -145 || input.ReadFrame().jolt != 0)
                 throw new Exception("2D jolt");
             input.Enable(false, 1);
-            d.options.Set("motion", 0);
+            d.Settings.Set("motion", 0);
             d.Configure();
             if (
                 d.Plane.Bodies.World.Gravity.X != 0
@@ -80,9 +80,9 @@ internal static partial class DesktopChecks
                 throw new Exception("2D level reset");
         }
         var snow = new Drift(890, 452);
-        snow.options.Set("motion", 1);
-        snow.options.Set("auto", 0);
-        snow.options.Set("settle", 0);
+        snow.Settings.Set("motion", 1);
+        snow.Settings.Set("auto", 0);
+        snow.Settings.Set("settle", 0);
         snow.Configure();
         snow.Windows(
             new List<Pane>
@@ -118,7 +118,7 @@ internal static partial class DesktopChecks
         );
     }
 
-    static void VerifyFling()
+    internal static void VerifyFling()
     {
         Func<double, double, double> sweep = delegate(double length, double dt)
         {
@@ -142,8 +142,8 @@ internal static partial class DesktopChecks
         for (int sign = -1; sign <= 1; sign += 2)
         {
             var d = new Drift(1200, 630);
-            d.options.Set("settle", 0);
-            d.options.Set("auto", 0);
+            d.Settings.Set("settle", 0);
+            d.Settings.Set("auto", 0);
             d.Configure();
             var pane = new Pane { id = (IntPtr)51, bounds = new Rect(220, 170, 760, 82) };
             var list = new List<Pane>
@@ -182,7 +182,9 @@ internal static partial class DesktopChecks
             };
             d.Plane.Balls.Add(q);
             d.Plane.Balls.Add(h);
-            d.Plane.Gesture.Held = h;
+            d.Grab(h, new Point(h.x, h.y));
+            // Preserve the contact reported at the start of the window drag.
+            h.bed = upper;
             d.Plane.Balls.Add(other);
             double before = upper.Total() + lower.Total(),
                 saved = lower.Total();
@@ -207,7 +209,8 @@ internal static partial class DesktopChecks
                 after += p.volume;
             if (Math.Abs(before - after) > .005)
                 throw new Exception("fling mass");
-            d.Plane.Gesture.Held = null;
+            d.Release();
+            d.Plane.Bodies.Detach(h);
             d.Plane.Balls.Remove(h);
             d.Plane.Balls.Remove(other);
             d.Plane.Contacts.Strength = 5;

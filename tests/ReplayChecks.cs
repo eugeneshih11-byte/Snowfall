@@ -4,7 +4,7 @@ using System.IO;
 using System.Windows;
 using static SnowPhysics;
 
-internal static partial class DesktopChecks
+internal static class ReplayChecks
 {
     // Pin the order of all samples and write raw IEEE values. Compare traces
     // from the same runtime / processor, without rounding away small changes.
@@ -200,7 +200,7 @@ internal static partial class DesktopChecks
                     desk.Release();
                 if (i == 164)
                     desk.StartSun();
-                TestVolumeFrame(desk, point.X, point.Y);
+                VolumeChecks.TestVolumeFrame(desk, point.X, point.Y);
                 var frame = desk.VolumeView.Solver.Last;
                 trace.Write(frame.steps);
                 trace.Write(frame.packed);

@@ -19,7 +19,6 @@ internal sealed class PlanarScene
     internal readonly List<Snowball> Balls;
     internal double GravityScale { get; private set; } = 1;
     double resistance = 1;
-    bool allowWater = true;
     MotionFrame motion = MotionFrame.Level;
     double remainder;
     internal int StepsTaken { get; private set; }
@@ -53,7 +52,6 @@ internal sealed class PlanarScene
     {
         GravityScale = options.Scale("gravity");
         resistance = options.Scale("friction");
-        allowWater = options.Is("water");
         SetGravity(frame);
         Contacts.Configure(options);
     }
@@ -108,7 +106,7 @@ internal sealed class PlanarScene
         surfaces.Refill(dt, sky);
         Gesture.Sample(dt, mx, my);
         Evolve(dt);
-        if (allowWater)
+        if (water.Enabled)
             water.Flow(dt);
     }
 
@@ -155,52 +153,14 @@ internal sealed class PlanarScene
                 if (q.blend <= 0)
                     q.joining = null;
             }
-            double originalMass = q.Mass;
-            if (q != Gesture.Held)
-            {
-                q.age += dt;
-                if (q.age > 90)
-                    q.r -= dt * 1.2;
-            }
-            if (sky.Heat > 0)
-            {
-                double direct = DirectHeat(q, sky.Solar);
-                q.r -=
-                    dt
-                    * sky.ThawRate
-                    * (
-                        sky.Heat * (1.94 + 2.1 * sky.Warmth(q.x) + 24 * sky.HeatScale * direct)
-                        + 8 * sky.LowSun(q.x, q.y)
-                    );
-                q.loose *= Math.Exp(
-                    -dt * sky.Heat * sky.ThawRate * (2 + 8 * sky.HeatScale * direct)
-                );
-            }
-            double liquid = originalMass - (q.r < 1 ? 0 : q.Mass);
-            if (liquid > 0)
-                water.MeltOrb(q, liquid);
+            AgeAndMelt(q, dt);
             if (q.r < 1)
             {
                 Balls.RemoveAt(i);
                 Detach(q);
                 continue;
             }
-            if (q.loose > .001)
-            {
-                double old = q.r;
-                double settled = q.loose * (1 - Math.Exp(-dt / .12));
-                q.r = Radius(Volume(q.r) + settled);
-                q.loose -= settled;
-                if (q.body != null && q != Gesture.Held)
-                {
-                    // Accreted snow is initially stationary. The growing
-                    // radius also reduces the spin needed for pure rolling.
-                    double ratio = old / q.r,
-                        slow = ratio * ratio * ratio;
-                    q.body.LinearVelocity = Vec(q.v * slow, q.u);
-                    q.body.AngularVelocity = (float)(q.spin * slow * ratio);
-                }
-            }
+            CompactSnow(q, dt);
             Bodies.Fit(q);
             var b = q.body;
             Gesture.UpdatePull(q);
@@ -215,9 +175,54 @@ internal sealed class PlanarScene
             q.shock = 0;
             q.wallIn = 0;
             q.route = 0;
-            if (allowWater)
+            if (water.Enabled)
                 water.WaterForce(q);
             Gesture.Apply(q, resistance, GravityScale, motion);
+        }
+    }
+
+    void AgeAndMelt(Snowball q, double dt)
+    {
+        double originalMass = q.Mass;
+        if (q != Gesture.Held)
+        {
+            q.age += dt;
+            if (q.age > 90)
+                q.r -= dt * 1.2;
+        }
+        if (sky.Heat > 0)
+        {
+            double direct = DirectHeat(q, sky.Solar);
+            q.r -=
+                dt
+                * sky.ThawRate
+                * (
+                    sky.Heat * (1.94 + 2.1 * sky.Warmth(q.x) + 24 * sky.HeatScale * direct)
+                    + 8 * sky.LowSun(q.x, q.y)
+                );
+            q.loose *= Math.Exp(-dt * sky.Heat * sky.ThawRate * (2 + 8 * sky.HeatScale * direct));
+        }
+        double liquid = originalMass - (q.r < 1 ? 0 : q.Mass);
+        if (liquid > 0)
+            water.MeltOrb(q, liquid);
+    }
+
+    void CompactSnow(Snowball q, double dt)
+    {
+        if (!(q.loose > .001))
+            return;
+        double old = q.r;
+        double settled = q.loose * (1 - Math.Exp(-dt / .12));
+        q.r = Radius(Volume(q.r) + settled);
+        q.loose -= settled;
+        if (q.body != null && q != Gesture.Held)
+        {
+            // Accreted snow is initially stationary. The growing
+            // radius also reduces the spin needed for pure rolling.
+            double ratio = old / q.r,
+                slow = ratio * ratio * ratio;
+            q.body.LinearVelocity = Vec(q.v * slow, q.u);
+            q.body.AngularVelocity = (float)(q.spin * slow * ratio);
         }
     }
 

@@ -10,7 +10,7 @@ internal sealed class SurfaceSet
     readonly ISurfaceMotion motion;
     readonly Action<SnowSurface> evict;
     internal readonly SnowSurface Floor;
-    internal SnowSurface Rim;
+    internal SnowSurface Rim { get; private set; }
     internal bool Visible { get; private set; }
 
     internal SurfaceSet(
@@ -91,7 +91,7 @@ internal sealed class SurfaceSet
             Visible = false;
             return;
         }
-        if (!inputs.TryGetValue(owner, out Rim))
+        if (!inputs.TryGetValue(owner, out var shelf))
         {
             if (inputs.Count >= 12)
             {
@@ -99,15 +99,14 @@ internal sealed class SurfaceSet
                 evict(inputs[key]);
                 inputs.Remove(key);
             }
+            Rim = null;
             Track(b);
             if (Rim != null)
-            {
-                Rim.input = true;
                 inputs[owner] = Rim;
-            }
+            return;
         }
-        else
-            Track(b);
+        Rim = shelf;
+        Track(b);
     }
 
     public void Track(Rect b)

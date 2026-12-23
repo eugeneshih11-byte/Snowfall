@@ -289,7 +289,7 @@ internal sealed class VolumeScene : ISnowballPointer
         f.sx = (float)sky.SunX;
         f.sy = (float)sky.SunY;
         f.lowSun = sky.Heat > 0 ? (float)sky.Solar.grazing : 0;
-        if (sky.SunAge < sky.DayLength)
+        if (sky.Thawing)
             f.settle = 0;
         f.storm = (float)sky.Gust;
         f.axis = (float)sky.Axis(h);

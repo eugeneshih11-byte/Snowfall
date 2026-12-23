@@ -4,9 +4,9 @@ using System.IO;
 using System.Windows;
 using static SnowPhysics;
 
-internal static partial class DesktopChecks
+internal static class WaterChecks
 {
-    static void TestWater()
+    internal static void TestWater()
     {
         foreach (int fps in new[] { 24, 60, 120 })
         {
@@ -88,17 +88,17 @@ internal static partial class DesktopChecks
             );
         }
         var off = new Drift(1200, 680) { Sky = { Automatic = false } };
-        off.options.Set("settle", 0);
-        off.options.Set("flakes", 240);
+        off.Settings.Set("settle", 0);
+        off.Settings.Set("flakes", 240);
         off.Configure();
         off.Sky.StartStorm(225, 300);
         for (int n = 0; n < 500; n++)
             off.Step(.02, 100, 10);
         if (off.Surfaces.Floor.Total() != 0)
             throw new Exception("disabled accumulation");
-        off.options.Set("gravity", 165);
-        off.options.Set("flow", 650);
-        off.options.Set("auto", 0);
+        off.Settings.Set("gravity", 165);
+        off.Settings.Set("flow", 650);
+        off.Settings.Set("auto", 0);
         off.Configure();
         off.StartSun();
         if (
@@ -158,7 +158,7 @@ internal static partial class DesktopChecks
         }
     }
 
-    static void TestWaterPhysics()
+    internal static void TestWaterPhysics()
     {
         var sponge = new Drift(960, 515) { Sky = { Automatic = false } };
         for (int j = 0; j <= 320; j++)

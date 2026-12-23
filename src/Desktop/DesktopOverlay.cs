@@ -37,7 +37,7 @@ class DesktopOverlay : Window
     void PositionSnow()
     {
         var moving =
-            settings.Is("shakeWindow") && drift.held == null ? WindowFlick.Dragged() : IntPtr.Zero;
+            settings.Is("shakeWindow") && drift.Held == null ? WindowFlick.Dragged() : IntPtr.Zero;
         if (moving != movingWindow || watch.Elapsed.TotalSeconds >= scan)
         {
             movingWindow = moving;
@@ -143,7 +143,7 @@ class DesktopOverlay : Window
     void Sample()
     {
         double now = watch.Elapsed.TotalSeconds;
-        if (drift.held != null && now - stamp >= .004)
+        if (drift.Held != null && now - stamp >= .004)
         {
             drift.Drag(Pointer(), now - stamp);
             stamp = now;
@@ -152,7 +152,7 @@ class DesktopOverlay : Window
 
     void Aim(Point p)
     {
-        if (drift.held != null)
+        if (drift.Held != null)
         {
             Sample();
             return;
@@ -399,7 +399,7 @@ class DesktopOverlay : Window
         if (clipped == bounds)
             return;
         clipped = bounds;
-        drift.panelMask = bounds.IsEmpty
+        drift.PanelMask = bounds.IsEmpty
             ? null
             : new CombinedGeometry(
                 GeometryCombineMode.Exclude,
@@ -700,10 +700,10 @@ class DesktopOverlay : Window
                 if (panel != null)
                     panel.MotionStatus();
             }
-            if (drift.held == null && clipped.Contains(m))
+            if (drift.Held == null && clipped.Contains(m))
                 m = new Point(-1000, -1000);
             double now = watch.Elapsed.TotalSeconds;
-            if (drift.InVolume && drift.held != null)
+            if (drift.InVolume && drift.Held != null)
                 Sample();
             drift.Step(Math.Max(.001, Math.Min(.08, now - previous)), m.X, m.Y);
             previous = now;
