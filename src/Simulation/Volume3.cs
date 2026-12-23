@@ -126,6 +126,9 @@ sealed partial class Volume3 : IDisposable
     static extern int snow_enter(IntPtr p, ref Flight shot);
 
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_rebound(IntPtr p, ref Flight shot);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
     static extern int snow_take(IntPtr p, [Out] Flight[] shots, int capacity);
 
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
@@ -233,12 +236,20 @@ sealed partial class Volume3 : IDisposable
     readonly Queue<Flight> incoming = new Queue<Flight>();
     internal Action<Volume3> OnFrame;
 
-    internal void Enter(Flight shot)
+    int rejected;
+    internal int RejectedArrivals => Volatile.Read(ref rejected);
+
+    internal bool Enter(Flight shot)
     {
         lock (sync)
         {
-            if (!stopped && incoming.Count < 32)
-                incoming.Enqueue(shot);
+            if (stopped || incoming.Count >= Flight.BallLimit || !shot.Fits(w, h))
+            {
+                Interlocked.Increment(ref rejected);
+                return false;
+            }
+            incoming.Enqueue(shot);
+            return true;
         }
     }
 
@@ -284,7 +295,7 @@ sealed partial class Volume3 : IDisposable
             var pixels = new int[width * height];
             var faces = new Sphere[128];
             var samples = new Frame[MaxStroke];
-            var arrivals = new Flight[32];
+            var arrivals = new Flight[Flight.BallLimit];
             var exits = new Flight[16];
             float oldSpacing = 0,
                 oldDepth = 0;
@@ -330,8 +341,15 @@ sealed partial class Volume3 : IDisposable
                     oldDepth = f.depth;
                 }
                 for (int j = 0; j < received; j++)
-                    if (snow_enter(scene, ref arrivals[j]) != 1)
-                        throw new InvalidOperationException("incoming sphere");
+                {
+                    // Only the worker knows how much unpacked material fits now.
+                    // A refused transfer is not a solver fault.
+                    int result = snow_enter(scene, ref arrivals[j]);
+                    if (result < 0)
+                        throw new InvalidOperationException("volume import failed");
+                    if (result == 0)
+                        Interlocked.Increment(ref rejected);
+                }
                 // Preserve transitions but don't spend an entire slow frame
                 // simulating a backlog of stale pointer samples.
                 float budget = f.fast != 0 && segments > 1 ? .03f : .06f;
@@ -377,7 +395,8 @@ sealed partial class Volume3 : IDisposable
                             {
                                 var rebound = exits[j];
                                 rebound.vx *= -.07f;
-                                snow_enter(scene, ref rebound);
+                                if (snow_rebound(scene, ref rebound) < 0)
+                                    throw new InvalidOperationException("volume rebound failed");
                             }
                     }
                 }

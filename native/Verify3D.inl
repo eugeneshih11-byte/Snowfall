@@ -362,7 +362,40 @@ static void followHand(){
     }
     puts("PASS 3D follow, reverse and stop, 2 quality modes, rolling and held, 20/40/60 ms");
 }
+static void capacity(){
+    Flight trial{};
+    trial.y=.5f;trial.z=.5f;trial.vx=80;trial.r=10;
+    Sim full(800,440,54,5);
+    for(int i=0;i<Sim::BallLimit;i++)expect(full.arrive(trial),"arrival under cap");
+    const int mass=full.s.added;
+    expect(!full.arrive(trial)&&!full.spawn({},{},10)&&full.s.added==mass,"ball capacity");
+    full.stats();audit(full);
+    Sim high(800,440,54,5);
+    trial.r=98;
+    expect(!high.arrive(trial)&&!high.s.added&&high.b.empty(),"single oversized transfer");
+    trial.r=70;
+    for(int i=0;i<3;i++)expect(high.arrive(trial),"multiple same-frame arrivals");
+    expect(!high.arrive(trial)&&high.b.size()==3,"packed parcel budget");
+    int packed=high.s.added;
+    for(auto& q:high.b) high.breakBall(q,{0,-1,0},300);
+    high.b.clear();
+    expect(int(high.g.size())==packed,"burst respects reserved budget");
+    while(high.room(1))high.add({100,100,10},{});
+    expect(!high.add({},{})&&high.g.size()==Sim::ParcelLimit,"natural snow cap");
+    high.stats();audit(high);
+    high.g.pop_back();high.s.west++;
+    trial.r=1;
+    expect(high.arrive(trial),"capacity recovered after runoff");
+    high.stats();audit(high);
+    Sim invalid(800,440,54,5);
+    trial.loose=numeric_limits<F>::quiet_NaN();
+    expect(!invalid.arrive(trial),"invalid loose snow");
+    trial.loose=0;trial.vx=2;
+    expect(!invalid.arrive(trial)&&invalid.arrive(trial,true),"low speed only for internal bounce");
+    puts("PASS 3D shared ball and parcel limits, rejection, shatter reservation and recovery");
+}
 int main(){
+    capacity();
     followHand();
     motionInput();
     earlyThaw();flingWindow();

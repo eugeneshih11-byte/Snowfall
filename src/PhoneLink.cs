@@ -19,9 +19,9 @@ internal sealed partial class PhoneLink : IDisposable
     readonly Stopwatch clock = Stopwatch.StartNew();
     readonly Queue<Flight> arrivals = new Queue<Flight>();
     readonly Queue<Flight> departures = new Queue<Flight>();
+    readonly ArrivalPacer phonePacer = new ArrivalPacer();
     long seen,
-        opened,
-        lastShot;
+        opened;
     uint peer,
         lastReceived,
         seq;
@@ -189,22 +189,15 @@ internal sealed partial class PhoneLink : IDisposable
                 if (departures.Count > 0)
                     seq++;
             }
-            if (
-                ready
-                && incoming != 0
-                && incoming > lastReceived
-                && arrivals.Count < 8
-                && (lastReceived == 0 || now - lastShot >= 80)
-            )
+            if (ready && incoming != 0 && incoming > lastReceived && arrivals.Count < 8)
             {
                 Flight f;
                 using (var r = new BinaryReader(new MemoryStream(packet, 16, 44)))
                     f = Flight.Read(r);
-                if (f.Valid(-side))
+                if (f.Valid(-side) && phonePacer.Admit(now))
                 {
                     arrivals.Enqueue(f);
                     lastReceived = incoming;
-                    lastShot = now;
                     Received++;
                 }
             }

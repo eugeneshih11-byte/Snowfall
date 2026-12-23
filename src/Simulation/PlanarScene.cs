@@ -260,8 +260,10 @@ internal sealed class PlanarScene
         }
     }
 
-    internal void Enter(Flight shot)
+    internal bool Enter(Flight shot)
     {
+        if (Balls.Count >= Flight.BallLimit || !shot.Fits(w, h))
+            return false;
         double x =
             shot.inset > 0
                 ? (shot.vx > 0 ? w - shot.r - shot.inset : shot.r + shot.inset)
@@ -280,6 +282,7 @@ internal sealed class PlanarScene
         };
         Balls.Add(q);
         Bodies.Fit(q);
+        return true;
     }
 
     internal void Shake(double jolt)

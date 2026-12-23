@@ -56,6 +56,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
     const string Alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     readonly Stopwatch watch = Stopwatch.StartNew();
     readonly byte[] buffer = new byte[PacketBytes + 1];
+    readonly ArrivalPacer peerPacer = new ArrivalPacer();
     readonly Queue<Flight> arriving = new Queue<Flight>();
     readonly object sync = new object();
     readonly Queue<Flight> outgoing = new Queue<Flight>();
@@ -583,7 +584,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
                     return;
                 if (!Known(id))
                 {
-                    if (!playing || arriving.Count >= 16)
+                    if (!playing || arriving.Count >= 16 || !peerPacer.Admit(now))
                         return;
                     Remember(id);
                     arriving.Enqueue(shot);

@@ -162,27 +162,44 @@ public:
     F radius(int count)const{return d*.535f*cbrtf(float(max(1,count)));}
     int units(F r)const{return max(1,int(.5f+cube(r/(d*.535f))));}
     F bottom()const{return H;}
-    void add(V x,V v,bool water=false,bool fresh=true){
+    // A packed ball reserves its full particle count before it can burst.
+    // The ledger includes previous arrivals in this frame, unlike s.live.
+    static constexpr int BallLimit=32, ParcelLimit=65536, IncomingLimit=24576;
+    bool room(int count) const {
+        const auto live=int64_t(s.added)-s.west-s.east-s.removed-s.exported;
+        return count>0&&live+count<=ParcelLimit;
+    }
+    bool canSpawn(int count)const{return b.size()<BallLimit&&room(count);}
+    bool add(V x,V v,bool water=false,bool fresh=true){
+        if(fresh&&!room(1))return false;
         Grain p;p.x=p.before=x;p.v=v;p.water=water;p.id=++parcel;p.T=rnd()*.23f;
-        g.push_back(p);s.added+=fresh?1:0;
+        g.push_back(p);s.added+=fresh?1:0;return true;
     }
     Globe& ball(V x,V v,int count,bool fresh=true){
         Globe q;q.x=x;q.v=v;q.id=++seq;q.count=count;q.r=radius(count);
         b.push_back(q);s.added+=fresh?count:0;return b.back();
     }
+    bool spawn(V x,V velocity,int count){
+        if(!canSpawn(count))return false;
+        ball(x,velocity,count);
+        return true;
+    }
     F packedRadius(const Globe& q)const{
         if(q.volumeOffset==0)return radius(q.count);
         return cbrtf(max(1.f,cube(d*.535f)*q.count+q.volumeOffset));
     }
-    bool arrive(const Flight& f){
+    bool arrive(const Flight& f,bool rebound=false){
         if(!(f.r>=1&&f.r<=98&&f.r*2+4<W&&f.r*2<H&&f.y>=-6&&f.y<=1.02f&&
              fabsf(f.vx)<=2300&&fabsf(f.vy)<=4200&&fabsf(f.spin)<=2000&&fabsf(f.angle)<=7&&
              f.z>=0&&f.z<=1&&fabsf(f.vz)<=2000&&fabsf(f.wx)<=2000&&fabsf(f.wy)<=2000&&
-             f.inset>=0&&f.inset<W*.5f))return false;
+             f.loose>=0&&f.loose<=4000000&&f.inset>=0&&f.inset<W*.5f&&
+             (rebound||fabsf(f.vx)>=24)))return false;
+        const int count=units(f.r);
+        if(!canSpawn(count)||(!rebound&&count>IncomingLimit))return false;
         F pad=min(f.r,D*.48f);
         F x=f.inset>0?(f.vx>0?W-f.r-f.inset:f.r+f.inset):(f.vx>0?f.r+1:W-f.r-1);
         auto& q=ball({x,min(f.y*H,H-f.r),clamp(D*f.z,pad,D-pad)},
-                     {f.vx,f.vy,f.vz},units(f.r));
+                     {f.vx,f.vy,f.vz},count);
         // Preserve the exact incoming radius even at different grain spacings.
         q.volumeOffset=cube(f.r)-cube(d*.535f)*q.count;
         q.r=f.r;q.omega={f.wx,f.wy,f.spin};
@@ -314,6 +331,7 @@ public:
         for(auto& e:ledges)total+=max(0.f,e.x1-e.x0);
         source+=dt*total*D/(d*d*d)*a.settle*(.46f+1.63f*a.storm);
         while(source>=1){
+            if(!room(1)){source-=floorf(source);break;}
             source--;
             F at=rnd()*total,x=at,y=H;int bed=-1;
             if(at>=W){
@@ -390,7 +408,7 @@ public:
                     F cost=gap-(driving?160.f:0.f);
                     if(cost<best){best=cost;target=&q;}
                 }
-                if(!target&&moving&&stroke<=0){
+                if(!target&&moving&&stroke<=0&&b.size()<BallLimit){
                     // The cursor sees the front of a projected 3D surface.
                     // Prefer the exposed grains; don't seed from the air, water
                     // or another window behind the selected strip.
@@ -779,7 +797,7 @@ public:
                 14*expf(-sq((x-.89f*W)/25)-sq((z-.83f*D)/26));
             for(F y=0;y<height;y+=spacing)add({x+signedRand()*.25f,H-y-d*.5f,z+signedRand()*.25f},{});
         }
-        ball({.74f*W,35,D*.52f},{104,640,-45},units(19));
+        spawn({.74f*W,35,D*.52f},{104,640,-45},units(19));
     }
     void stats(){
         s.snow=s.water=s.packed=0;s.balls=int(b.size());s.time=t;s.zmin=D;s.zmax=0;s.energy=0;
@@ -803,25 +821,25 @@ public:
                     F depth=9+2.1f*sinf(x*.062f+z*.04f)+1.4f*cosf(x*.11f-z*.08f)
                             +11*expf(-sq((x-W*.79f+.25f*z)/49))+3*rnd();
                     for(F lift=.5f*d;lift<depth;lift+=d){
-                        add({x+d*.12f*signedRand(),H-lift,z+.12f*d*signedRand()},{});
+                        if(!add({x+d*.12f*signedRand(),H-lift,z+.12f*d*signedRand()},{}))break;
                         g.back().bed=-1;g.back().age=.4f;
                     }
                 }
                 int seed=units(min(13.f,a.maxRadius));
-                ball({W*.21f,H-14-radius(seed),D*.5f},{},seed);
+                spawn({W*.21f,H-14-radius(seed),D*.5f},{},seed);
             }
-            if(a.reset&2)ball({.24f*W,38,D*.5f},{120,0,0},units(12));
+            if(a.reset&2)spawn({.24f*W,38,D*.5f},{120,0,0},units(12));
             a.sun=(a.reset&4)?1.f:0.f;a.sx=.5f*W;a.sy=H-40;
         }else if(a.mode==1){
             if(!s.steps&&!s.added)tank();
-            if((a.reset&2)!=0)ball({.25f*W,23,D*(.33f+.34f*rnd())},{192,735,signedRand()*97},units(17));
+            if((a.reset&2)!=0)spawn({.25f*W,23,D*(.33f+.34f*rnd())},{192,735,signedRand()*97},units(17));
             a.gravity=.43f*frame.gravity;
             a.drains=t>=9.5f;
             a.sun=sat((t-4.4f)*.7f);a.sx=W*(.83f-.065f*(t-5));a.sy=33;
             a.melt*=1.24f;
             if(a.reset&4){a.sun=1;a.melt*=1.5f;a.drains=1;}
             if(!bottle&&t>3.35f){
-                ball({W*.22f,32,D*.57f},{117,660,-38},units(15));bottle=1;
+                spawn({W*.22f,32,D*.57f},{117,660,-38},units(15));bottle=1;
             }
         }
         // Apply after the lab has set its own lighting too. Count discarded
@@ -900,7 +918,10 @@ API void* snow_create(F w,F h,F dep,F space){
 }
 API void snow_destroy(Sim* sim){delete sim;}
 API int snow_enter(Sim* sim,const Flight* shot){
-    try{return sim&&shot&&sim->arrive(*shot)?1:0;}catch(...){return 0;}
+    try{return sim&&shot&&sim->arrive(*shot)?1:0;}catch(...){return -1;}
+}
+API int snow_rebound(Sim* sim,const Flight* shot){
+    try{return sim&&shot&&sim->arrive(*shot,true)?1:0;}catch(...){return -1;}
 }
 API int snow_take(Sim* sim,Flight* shots,int capacity){
     if(!sim||!shots||capacity<int(sim->departures.size()))return -1;

@@ -222,7 +222,7 @@ internal sealed class SnowGesture : ISnowballPointer
                 return;
             if (
                 Math.Abs(dx) > 115
-                || balls.Count >= 32
+                || balls.Count >= Flight.BallLimit
                 || s.snow[(int)Limit((last - s.x) * 320 / s.w, 0, 320)] < 1.15
             )
                 return;

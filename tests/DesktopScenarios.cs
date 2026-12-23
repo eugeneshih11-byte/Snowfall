@@ -840,6 +840,7 @@ internal static class DesktopScenarios
         Volume3.Verify();
         VolumeChecks.VerifyDesktop();
         VolumeLab.Verify();
+        ArrivalChecks.Verify();
         LinkChecks.VerifyLinks();
         PhoneChecks.VerifyPhones();
         var deskPreview = new WeatherDesk(new Tuning(), delegate { }, delegate(string name) { });

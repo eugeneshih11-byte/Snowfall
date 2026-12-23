@@ -10,6 +10,17 @@ internal sealed class Fragment : Snowball
 // The fragments carry the entire released volume until they land on a bank.
 internal sealed class SnowDebris
 {
+    internal const int PieceLimit = 4096;
+
+    // At saturation one visible fragment can carry several parcels of snow.
+    bool Coalesce(double amount)
+    {
+        if (Pieces.Count < PieceLimit)
+            return false;
+        Pieces[Pieces.Count - 1].volume += amount;
+        return true;
+    }
+
     readonly double w,
         h;
     readonly Random random;
@@ -61,6 +72,9 @@ internal sealed class SnowDebris
     {
         if (amount <= 0)
             return;
+        Released += amount;
+        if (Coalesce(amount))
+            return;
         double r = Limit(Radius(amount) * .5, .65, 5.5);
         var fragment = new Fragment
         {
@@ -73,7 +87,6 @@ internal sealed class SnowDebris
             angle = random.NextDouble() * 6.28,
             spin = random.NextDouble() * 6 - 3,
         };
-        Released += amount;
         Pieces.Add(fragment);
     }
 
@@ -83,7 +96,9 @@ internal sealed class SnowDebris
             radius = Radius(material);
         Released += material;
         Breaks++;
-        int count = (int)Limit(14 + radius * 1.95, 19, 105);
+        if (Coalesce(material))
+            return;
+        int count = Math.Min(PieceLimit - Pieces.Count, (int)Limit(14 + radius * 1.95, 19, 105));
         double energy = Limit(speed * .54, 125, 600);
         double[] weight = new double[count];
         double sum = 0;

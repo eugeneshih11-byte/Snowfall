@@ -28,10 +28,22 @@ internal struct Flight
         wy,
         inset;
 
-    public bool Valid(int direction)
+    internal const int BallLimit = 32;
+
+    public bool Valid(int direction) => direction * vx >= 24 && inset == 0 && InRange();
+
+    // Trials can start inside a screen. The wire format has no inset.
+    internal bool Fits(double width, double height) =>
+        InRange()
+        && Math.Abs(vx) >= 24
+        && inset >= 0
+        && inset < width * .5
+        && 2 * r + 4 < width
+        && 2 * r < height;
+
+    bool InRange()
     {
-        return direction * vx >= 24
-            && Math.Abs(vx) <= 2300
+        return Math.Abs(vx) <= 2300
             && Math.Abs(vy) <= 4200
             && y >= -6
             && y <= 1.02f
@@ -45,8 +57,7 @@ internal struct Flight
             && z <= 1
             && Math.Abs(vz) <= 2000
             && Math.Abs(wx) <= 2000
-            && Math.Abs(wy) <= 2000
-            && inset == 0;
+            && Math.Abs(wy) <= 2000;
     }
 
     public void Write(BinaryWriter w)

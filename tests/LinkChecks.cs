@@ -211,8 +211,45 @@ internal static class LinkChecks
         }
     }
 
+    static void VerifyPacing()
+    {
+        using (var left = new SnowLink())
+        using (var right = new SnowLink())
+        {
+            PairLocal(left, right);
+            var shot = new Flight
+            {
+                y = .5f,
+                z = .5f,
+                r = 12,
+                vx = 220,
+            };
+            for (int i = 0; i < 4; i++)
+                RequireLink(left.Depart(shot, left.Route), "burst enqueue");
+            var watch = Stopwatch.StartNew();
+            int count = 0;
+            while (watch.ElapsedMilliseconds < 3500 && left.Sent < 4)
+            {
+                left.Pump(true);
+                right.Pump(true);
+                while (right.Take(out _))
+                    count++;
+                Thread.Sleep(2);
+            }
+            RequireLink(
+                count == 4
+                    && right.Received == 4
+                    && left.Sent == 4
+                    && watch.ElapsedMilliseconds >= 3 * ArrivalPacer.IntervalMs,
+                "pacing and reliable retry"
+            );
+            Console.WriteLine("PASS paired burst, rate-limited retries and single receipts");
+        }
+    }
+
     internal static void VerifyLinks()
     {
+        VerifyPacing();
         CheckScreenOrder();
         CheckFallback();
         RequireLink(
