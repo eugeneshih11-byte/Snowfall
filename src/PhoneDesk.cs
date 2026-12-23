@@ -109,7 +109,7 @@ sealed partial class WeatherDesk {
         var phone=Phone;
         bool on=phone.Running,paired=phone.Connected,active=phone.Route!=0&&!paused;
         bool right=phone.Side>0;
-        string label=paired?(paused?"手機已連線  ·  桌面暫停":"已連線  ·  送出 "+phone.Sent+"  收到 "+phone.Received):
+        string label=paired?(paused?"手機已連線  ·  桌面暫停":(phone.MotionChannel?"體感連線  ·  送出 ":"已連線  ·  送出 ")+phone.Sent+"  收到 "+phone.Received):
                         on?"等待手機掃碼":"Android 與 iPhone";
         phoneState.Text=label;
         LabelButton(phonePlace,right?"手機在右邊  ⇄":"⇄  手機在左邊");
@@ -131,7 +131,7 @@ sealed partial class WeatherDesk {
         if(qrSource!=phone.Url){
             qrSource=phone.Url;phoneQr.Source=on?MakeQr(qrSource):null;
         }
-        phoneNote.Text=phoneError??phone.Message??(paired?"手機優先接球。中斷後，原本的跨電腦連線會恢復接球。":
+        phoneNote.Text=phoneError??phone.Message??(paired?"手機點「體感」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。":
               on?"僅在信任的網路使用。若無法連線，請檢查所選 IP 和 Windows 防火牆。":
               "用瀏覽器開啟雪景，免安裝。連線網址僅限本次使用，閒置 10 分鐘後關閉。");
     }

@@ -275,6 +275,18 @@ static void weatherSwitches(){
     }
     puts("PASS 3D independent sun, storm and water, dry thaw, re-enable and laboratory");
 }
+static void earlyThaw(){
+    for(bool right:{false,true}){
+        Sim desk(980,510,54,5);
+        auto f=init();f.sun=.05f;f.lowSun=1;f.dt=.01f;
+        f.sx=right?900.f:80.f;f.sy=498;f.noWater=1;
+        for(int j=0;j<6;j++)for(F x:{80.f,900.f})desk.add({x,507.5f,8+j*6.f},{});
+        for(int i=0;i<44;i++){desk.run(f,nullptr,0);audit(desk);}
+        expect(desk.g.size()==6&&desk.s.thawed==6,"horizon thaw");
+        for(auto& p:desk.g)expect(fabsf(f.sx-p.x.x)>680,"far side preserved");
+    }
+    puts("PASS rising sun thaws near side first at low altitude, both directions");
+}
 static void flingWindow(){
     for(int sign:{-1,1}){
         Sim v(950,480,54,5);
@@ -353,7 +365,7 @@ static void followHand(){
 int main(){
     followHand();
     motionInput();
-    flingWindow();
+    earlyThaw();flingWindow();
     weatherSwitches();
     movingWindows();
     verifyBands();

@@ -52,6 +52,7 @@ internal sealed partial class SnowLink {
     }
     // Only available to the loopback regression test. This never modifies
     // Windows firewall settings and never disables UDP for a LAN address.
+    internal bool HasTestListener{get{return Running&&IPAddress.IsLoopback(BoundAddress)&&listener!=null;}}
     internal void TestStreamOnly(){
         if(!Running||!IPAddress.IsLoopback(BoundAddress))throw new InvalidOperationException();
         offlineUdpTest=true;nextConnect=0;

@@ -8,7 +8,7 @@ using C=System.Windows.Controls;
 // two simulation modes share this projection of a compressed solar day.
 internal struct SolarPath {
     public Point position;
-    public double heat,low,visibility;
+    public double heat,low,visibility,grazing;
     static double Ramp(double x){
         x=Math.Max(0,Math.Min(1,x));
         return x*x*(3-2*x);
@@ -24,8 +24,10 @@ internal struct SolarPath {
         double altitude=Math.Max(0,above/height);
         return new SolarPath{
             position=new Point(x,height-above),
-            // Diffuse light is visible before the snow receives full heat.
+            // Direct light reaches the nearby snow as the first sliver
+            // clears the horizon. Broad daylight takes longer to develop.
             visibility=Ramp(lift/.063),
+            grazing=Ramp(lift/.031)*(1-Ramp(altitude/.43)),
             low=1-Ramp(altitude/.64),
             heat=Ramp(lift/.25)*(.78+.22*lift)
         };
@@ -322,6 +324,17 @@ partial class Drift {
                 previous=current;
             }
         }
+        foreach(int rise in new[]{8,92}){
+            var desk=new Drift(1280,672);desk.options.Set("rise",rise);desk.options.Set("set",100-rise);
+            desk.options.Set("auto",0);desk.Configure();
+            for(int i=0;i<=320;i++)desk.floor.snow[i]=25;
+            desk.StartSun();
+            for(int i=0;i<22;i++)desk.Step(.02,-100,-100);
+            int near=rise<50?25:295;
+            if(desk.floor.snow[near]>22||desk.floor.snow[320-near]<24.5||desk.generated<=0||
+               desk.SunY<desk.h*.91)throw new Exception("early melt "+desk.floor.snow[near]+" "+desk.floor.snow[320-near]);
+        }
+        Console.WriteLine("PASS local melt in first 440 ms on either sunrise side, distant snow retained");
         Console.WriteLine("PASS sunrise and sunset at either horizon, noon altitude and continuous ascent/descent");
     }
 }

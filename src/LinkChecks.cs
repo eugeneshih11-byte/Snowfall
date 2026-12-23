@@ -177,10 +177,21 @@ partial class Drift {
         }
         Console.WriteLine("PASS layout import, subnet selection, live screen swap, direction, return and stale route rejection");
     }
+    // The OS allocates UDP and TCP ephemeral ports independently. Reserve
+    // a free pair before testing the fallback, without retrying a failed
+    // handshake or changing the production port and timeout.
+    static void StartTestListener(SnowLink a,string key){
+        for(int attempt=0;attempt<12;attempt++){
+            a.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            if(a.HasTestListener)return;
+            a.Dispose();
+        }
+        throw new Exception("No common loopback TCP and UDP port available");
+    }
     static void CheckFallback(){
         using(var a=new SnowLink())using(var b=new SnowLink()){
             string key=SnowLink.NewKey();
-            a.Start(IPAddress.Loopback,null,1,key,0,0,true);
+            StartTestListener(a,key);
             b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,key,0,a.BoundPort,true);
             a.TestStreamOnly();b.TestStreamOnly();
             var watch=Stopwatch.StartNew();
@@ -207,7 +218,7 @@ partial class Drift {
             RequireLink(a.Transport=="TCP"&&b.Transport=="TCP"&&a.Route>0&&b.Route<0,"TCP reconnect");
         }
         using(var a=new SnowLink())using(var b=new SnowLink()){
-            a.Start(IPAddress.Loopback,null,1,SnowLink.NewKey(),0,0,true);
+            StartTestListener(a,SnowLink.NewKey());
             b.Start(IPAddress.Loopback,IPAddress.Loopback,-1,SnowLink.NewKey(),0,a.BoundPort,true);
             a.TestStreamOnly();b.TestStreamOnly();
             var watch=Stopwatch.StartNew();

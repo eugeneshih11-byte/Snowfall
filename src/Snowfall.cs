@@ -19,8 +19,8 @@ using D=System.Drawing;
 
 using System.Collections.Generic;
 using A=System.Windows.Automation;
-[assembly: System.Reflection.AssemblyVersion("17.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("17.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("17.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("17.1.0.0")]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 class Composer {
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
@@ -100,7 +100,8 @@ class Composer {
 class Pane {
     public IntPtr id;
     public Rect bounds;
-    public bool preview;
+    public bool preview,maximized;
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Box b);
     internal static bool Thumbnail(string name,bool shell,Rect b,double height){
@@ -147,7 +148,7 @@ class Pane {
             Rect r=frame;
             if(h==desk)r=new Rect(host.PointFromScreen(settings.PointToScreen(new Point())),
                 host.PointFromScreen(settings.PointToScreen(new Point(settings.ActualWidth,settings.ActualHeight))));
-            if(r.IntersectsWith(new Rect(0,0,host.Width,SystemParameters.WorkArea.Height)))panes.Add(new Pane{id=h,bounds=r,preview=thumb});
+            if(r.IntersectsWith(new Rect(0,0,host.Width,SystemParameters.WorkArea.Height)))panes.Add(new Pane{id=h,bounds=r,preview=thumb,maximized=!thumb&&IsZoomed(h)});
             return true;
         },IntPtr.Zero);
         return panes;
@@ -445,6 +446,12 @@ partial class Drift : FrameworkElement {
         var gone=new HashSet<IntPtr>(windows.Keys);
         foreach(var p in panes){
             Rect b=p.bounds;if(p.preview)popups.Add(b);
+            // A maximized or borderless full-screen client still occludes
+            // ledges behind it. Only its own top stops collecting snow.
+            if(!p.preview&&(p.maximized||(b.Left<=3&&b.Top<=3&&b.Right>=w-3&&b.Bottom>=h-3))){
+                if(drag==p.id)flick.Clear();
+                covers.Add(b);continue;
+            }
             Shelf s;
             if(!windows.TryGetValue(p.id,out s))windows[p.id]=s=Adjust(new Shelf(b.Width,0));
             gone.Remove(p.id);
@@ -814,7 +821,8 @@ partial class Drift : FrameworkElement {
                     if(snow[i]<=0)continue;
                     double at=x+i*w/320,priorDepth=snow[i];
                     double light=weather.Warmth(at);
-                    snow[i]=Math.Max(0,snow[i]-amount*(2.72+4.20*light)*(.93+.08*Math.Sin(i*.09+seed)));
+                    double edge=dt*weather.thaw*weather.LowSun(at,y-priorDepth)*14;
+                    snow[i]=Math.Max(0,snow[i]-(amount*(2.72+4.20*light)+edge)*(.93+.08*Math.Sin(i*.09+seed)));
                     weather.MeltOn(this,at,(priorDepth-snow[i])*Unit);
                 }
                 double surplus=stored;
@@ -1071,7 +1079,7 @@ partial class Drift : FrameworkElement {
             }
             if(sun>0){
                 double direct=DirectHeat(q);
-                q.r-=dt*sun*thaw*(1.94+2.1*Warmth(q.x)+24*heatScale*direct);
+                q.r-=dt*thaw*(sun*(1.94+2.1*Warmth(q.x)+24*heatScale*direct)+8*LowSun(q.x,q.y));
                 q.loose*=Math.Exp(-dt*sun*thaw*(2+8*heatScale*direct));
             }
             double liquid=originalMass-(q.r<1?0:q.Mass);
@@ -1252,6 +1260,12 @@ partial class Drift : FrameworkElement {
     void UpdateSun(){
         solar=SolarPath.At(options,w,h,SunRadius,sunAge/dayLength);
         sun=allowSun&&sunAge<dayLength?solar.heat:0;
+    }
+    double LowSun(double x,double y){
+        if(sun<=0||solar.grazing<=0)return 0;
+        double dx=(x-SunX)/Math.Max(65,w*.142),dy=(h-y)/Math.Max(86,h*.36);
+        double falloff=1/(1+dx*dx+dy*dy);
+        return solar.grazing*falloff*falloff;
     }
     double Warmth(double x){
         double t=(x-SunX)/Math.Max(118,w*.21);
@@ -1757,8 +1771,10 @@ partial class Drift : FrameworkElement {
         for(int n=0;n<offsets.Length;n++){
             var scene=new Drift(1280,672){Automatic=false};
             scene.StartSun();scene.Weather(Day*.5,0,0);
-            var ball=new Orb{x=scene.SunX,y=scene.SunY+offsets[n],r=25};
-            scene.balls.Add(ball);scene.Grab(ball,new Point(ball.x,ball.y));
+            scene.Enter(new Flight{y=(float)((scene.SunY+offsets[n])/scene.h),vx=244,r=25,z=.5f});
+            var ball=scene.balls[0];ball.x=scene.SunX;ball.y=scene.SunY+offsets[n];
+            ball.body.SetTransform(Vec(ball.x,ball.y),0);ball.body.LinearVelocity=V.Zero;
+            scene.Grab(ball,new Point(ball.x,ball.y));
             for(int i=0;i<30;i++){
                 var target=new Point(scene.SunX,scene.SunY+offsets[n]);
                 scene.Drag(target,tick);scene.Step(tick,target.X,target.Y);
@@ -1884,7 +1900,16 @@ partial class Drift : FrameworkElement {
         if(high.y<0||high.u<=0)throw new Exception("reentry");
         Console.WriteLine("PASS independent browser snow and projectile above screen");
         var roof=new Drift(1280,672);
-        roof.Windows(new List<Pane>{new Pane{id=(IntPtr)99,bounds=new Rect(0,0,1280,672)}});
+        var fullPane=new Pane{id=(IntPtr)99,bounds=new Rect(0,0,1280,672)};
+        var obscured=new Pane{id=(IntPtr)98,bounds=new Rect(60,215,850,220)};
+        roof.Windows(new List<Pane>{fullPane,obscured});
+        if(roof.edges.Count!=0||roof.windows.ContainsKey(fullPane.id))throw new Exception("full screen edge");
+        fullPane.bounds=new Rect(0,0,1050,400);fullPane.maximized=true;
+        roof.Windows(new List<Pane>{fullPane});
+        if(roof.edges.Count!=0)throw new Exception("zoomed frame");
+        fullPane.maximized=false;roof.Windows(new List<Pane>{fullPane});
+        if(roof.edges.Count!=1)throw new Exception("restored frame");
+        Console.WriteLine("PASS maximized and borderless top suppression, occlusion and restored window");
         roof.Track(new Rect(160,490,980,140));roof.Mature();
         for(int i=0;i<36;i++)roof.Step(.016,450+i*4,5);
         if(roof.balls.Count!=1)throw new Exception("roof roll");
@@ -3126,7 +3151,7 @@ sealed partial class WeatherDesk : Window {
         brand.Children.Add(NavSymbol(icons[0],"#78E0DF",24));
         var word=Text("Snowfall",18,"#F1FBFF",true);word.FontFamily=new FontFamily("Segoe UI");word.Margin=new Thickness(9,0,13,1);
         brand.Children.Add(word);brand.Children.Add(Text("控制中心",13,"#93ACC4",false));
-        var build=Text("v17.0.0",11,"#82C9D1",true);
+        var build=Text("v17.1.0",11,"#82C9D1",true);
         build.ToolTip="3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(new C.Border{Background=Ink("#15313E"),CornerRadius=new CornerRadius(4),
             Padding=new Thickness(7,2,7,3),Margin=new Thickness(11,1,0,0),VerticalAlignment=VerticalAlignment.Center,Child=build});
@@ -3583,7 +3608,7 @@ sealed class Volume3 : IDisposable {
         public int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
         public float side,jolt;
         public int shakeKey;
-        public float shakeSpeed;
+        public float shakeSpeed,lowSun;
     }
     [StructLayout(LayoutKind.Sequential)]
     internal struct Ledge {
@@ -3943,6 +3968,7 @@ partial class Drift {
         Volume3.Frame f=Volume3.Settings(options);
         motion.Apply(ref f);motion.jolt=0;
         f.dt=(float)dt;f.x=(float)mx;f.y=(float)my;f.sun=(float)sun;f.sx=(float)SunX;f.sy=(float)SunY;
+        f.lowSun=sun>0?(float)solar.grazing:0;
         if(sunAge<dayLength)f.settle=0;
         f.storm=(float)gust;f.axis=(float)Axis(h);f.width=(float)stormRadius;
         f.grab=held==null?0:held.spatial;f.dragX=drag3X;f.dragY=drag3Y;

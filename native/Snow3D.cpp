@@ -105,7 +105,7 @@ struct Frame {
     F x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
     int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
     F side,jolt;
-    int shakeKey;F shakeSpeed;
+    int shakeKey;F shakeSpeed,lowSun;
 };
 struct Flight {
     F y,r,vx,vy,spin,angle,loose,z,vz,wx,wy,inset;
@@ -455,6 +455,11 @@ public:
             if(approach>0){p.v-=n*(approach*1.13f*(1-f));q.v+=n*(approach*1.13f*f);}
         }
     }
+    F lowLight(V pos) const{
+        if(a.lowSun<=0)return 0;
+        F dx=(pos.x-a.sx)/max(65.f,W*.142f),dy=(H-pos.y)/max(86.f,H*.36f);
+        return a.lowSun/sq(1+dx*dx+dy*dy);
+    }
     void spheres(F dt){
         for(auto& q:b){
             if(!q.count)continue;
@@ -463,6 +468,7 @@ public:
                 F dx=q.x.x-a.sx;
                 F exposure=sat(1-(sqrtf(dx*dx+sq(q.x.y-a.sy))-q.r-13)/110);
                 F dr=dt*a.sun*a.melt*(2.2f+1.9f/(1+sq(dx/(W*.24f)))+24*a.heat*sq(exposure));
+                dr+=dt*a.melt*8*lowLight(q.x);
                 q.warm+=dr*3*q.count/max(r,1.f);
                 while(q.warm>=1&&q.count){
                     q.warm-=1;q.count--;s.thawed++;
@@ -618,6 +624,10 @@ public:
                 F sunward=1/(1+sq(dx/(W*.21f)));
                 F close=sat(1-sqrtf(dx*dx+dy*dy)/105);
                 p.T+=dt*heat*(.078f+.138f*sunward+1.25f*sq(close)*a.heat);
+                // Vary exposure across grains so the illuminated edge
+                // retreats progressively instead of thawing a whole row.
+                F exposure=.48f+.52f*((p.id*2654435761u)>>24)/255.f;
+                p.T+=dt*a.melt*lowLight(p.x)*4.85f*exposure;
                 if(p.T>=1){
                     s.thawed++;
                     if(a.noWater){p.dead=true;s.removed++;continue;}

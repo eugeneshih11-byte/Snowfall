@@ -25,6 +25,9 @@ internal sealed class PhoneLink : IDisposable {
     byte sky;
     string key;
     TcpListener server;
+    MotionLink motion;
+    long lastMotion=-4000;
+    public bool MotionChannel{get{lock(gate)return motion!=null&&motion.Active;}}
     public volatile int Route;
     public int Side{get{lock(gate)return side;}}
     public string Url{get;private set;}
@@ -181,21 +184,46 @@ internal sealed class PhoneLink : IDisposable {
             Reply(s,200,"text/html; charset=utf-8",Page);return;
         }
         string token;
-        if(request=="POST /snow HTTP/1.1"&&h.TryGetValue("Content-Length",out value)&&value=="64"&&
+        int size;
+        bool offer=request=="POST /motion HTTP/1.1",answer=request=="POST /answer HTTP/1.1";
+        if((offer||answer||request=="POST /snow HTTP/1.1")&&
+           h.TryGetValue("Content-Length",out value)&&int.TryParse(value,out size)&&(answer?size>100&&size<=4096:size==64)&&
            h.TryGetValue("Origin",out value)&&value=="http://"+host&&h.TryGetValue("X-Snowfall",out token)){
-            var data=new byte[64];int k=used-end;if(k>64)return;
+            var data=new byte[size];int k=used-end;if(k>size)return;
             Array.Copy(raw,end,data,0,k);
-            while(k<64){
+            while(k<size){
                 if(clock.ElapsedMilliseconds>=until)return;
-                int n=s.Read(data,k,64-k);if(n<=0)return;k+=n;
+                int n=s.Read(data,k,size-k);if(n<=0)return;k+=n;
             }
-            byte[] reply=Exchange(data,token);
+            byte[] reply=null;
+            var remote=((IPEndPoint)client.Client.RemoteEndPoint).Address;
+            MotionLink bridge=null;
+            lock(gate){
+                if(server!=listener)return;
+                if(offer){
+                    if(key==token&&peer!=0&&peer==BitConverter.ToUInt32(data,4)&&clock.ElapsedMilliseconds-lastMotion>2300){
+                        lastMotion=clock.ElapsedMilliseconds;
+                        if(motion!=null)motion.Dispose();
+                        motion=bridge=new MotionLink(Local.IP,remote,peer,frame=>Exchange(frame,token));
+                    }
+                }else if(answer){
+                    if(motion!=null&&motion.Answer(token,remote,data))reply=new byte[]{1};
+                }else{
+                    // A suspended or closed secure page must not strand the local tab.
+                    if(MotionChannel&&key==token&&clock.ElapsedMilliseconds-seen>1700){
+                        motion.Dispose();motion=null;
+                    }
+                    if(!MotionChannel)reply=Exchange(data,token);
+                }
+            }
+            if(bridge!=null)reply=bridge.Offer();
             if(reply!=null){Reply(s,200,"application/octet-stream",reply);return;}
         }
         Reply(s,403,"text/plain",new byte[0]);
     }
     public void Dispose(){
         lock(gate){
+            if(motion!=null){motion.Dispose();motion=null;}
             var old=server;server=null;key=Url=null;Local=null;Message=null;
             Expire();
             if(old!=null)old.Stop();
