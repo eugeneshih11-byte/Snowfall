@@ -18,27 +18,26 @@ dotnet csharpier --check src tests
 | 檢查 | 驗證範圍 |
 | --- | --- |
 | `-NativeTest` | 另編原生測試程式，檢查三維水槽、跨螢幕邊界、撞牆、滾球、窗沿跌落、融合、融化和質量守恆。 |
-| `-Test` | 在獨立程序載入正式 EXE 並繪製離屏畫面，再執行桌面與控制中心情境、原生介面、背景執行緒、雙程序傳球、手機斷線復原及配對測試。報告放在 `validation`。 |
+| `-Test` | 在獨立程序載入正式 EXE 並繪製離屏畫面，再執行桌面與控制中心情境、原生介面、背景執行緒、雙程序傳球、手機斷線復原及配對測試。獨立子程序再驗證體感元件缺檔、格式錯誤、缺少匯出函式與缺少相依 DLL，並確認觸控可用。報告放在 `validation`。 |
 | `Pack.ps1` | 核對可攜版檔案清單，再逐檔比對 ZIP 內容的 SHA-256。 |
-| Windows CI | 在 Windows 建置並執行上述步驟，再測試解壓縮後的程式。 |
+| Windows CI | 在 Windows 建置並執行上述步驟，比對五組固定回放，再測試解壓縮後的程式。 |
 
 跨機和手機測試使用本機回送。驗收實機網路時，請用兩台裝置實際配對、各試丟一球，核對雙向收件，再中斷重連。手機瀏覽器的體感授權和桌面硬體效能也要另行確認。
 
 ## 比對手感
 
-先在修改前執行 `.\Build.ps1 -Test`，再儲存五組固定輸入的結果。
+固定基準來自修改前的 [v18.1.0 提交](https://github.com/eugeneshih11-byte/Snowfall/commit/55f80b72b4f2a913ceb8d494625f587f1bc1aea6)。[基準清單](../tests/replay-v18.1.0.json) 保存五個二進位檔案的 SHA-256。Windows CI 在同一台執行器建置指定提交和待測提交，先確認舊版仍符合固定基準，再逐檔比對兩版。缺少檔案、空檔、雜湊不同或任一步驟失敗，都會使 CI 失敗。
 
-```powershell
-.\tests\bin\Release\net48\Snowfall.Tests.exe --replay .\validation\before
-```
-
-修改後重新建置並執行相同輸入，保留原始浮點數值做比對。
+在專案根目錄執行以下指令可直接比對固定基準。
 
 ```powershell
 .\Build.ps1 -Test
-.\tests\bin\Release\net48\Snowfall.Tests.exe --replay .\validation\after
-.\tools\Compare-Replay.ps1 -Baseline .\validation\before -Candidate .\validation\after
+.\tests\bin\Release\net48\Snowfall.Tests.exe --replay .\validation\candidate
+if ($LASTEXITCODE) { throw 'Replay failed' }
+.\tools\Compare-Replay.ps1 -Candidate .\validation\candidate
 ```
+
+排查失敗時，另取指定的舊提交，使用同一套工具建置並回放到另一個資料夾。先單獨驗證舊提交，再以 `-Baseline <舊版結果目錄> -Candidate <新版結果目錄>` 比較。若舊提交也不符，先檢查工具鏈及執行環境。請勿以待測輸出覆寫固定基準。
 
 - 2D 分別以 24、60、120 Hz 取樣六秒，包含滾球、偏心抓取、拋出、暴風雪、搖動、窗沿移動、接球和日照。記錄雪球和碎片的狀態、雪面高度及融水收支。
 - 3D 在流暢與自訂兩種模式各跑 180 幀。每幀等求解器完成，再記錄雪球的位置、速度、半徑及粒子統計。
@@ -51,6 +50,8 @@ dotnet csharpier --check src tests
 - `Drift` 組裝桌面元件、分派輸入並推進每一幀。`SurfaceSet` 保存雪面與遮擋範圍，`WeatherCycle` 管理日照和風暴，`Precipitation` 推進會改變積雪的雪花。`SkyRenderer` 的飛雪使用獨立亂數來源。
 - `SnowGesture` 和 `VolumeScene` 實作 `ISnowballPointer`，負責兩種模式的選取、抓取、拖曳與放手。`VolumeScene` 也管理三維求解器 `Volume3`、窗沿編號和畫面更新。
 - `PlanarScene` 每幀取樣一次滑鼠，以固定 180 Hz 執行物理步進。`BodyWorld` 管理 Aether 剛體和地形，`RollingContact` 計算接觸力，`ContactRules` 記錄碰撞，在求解器解鎖並處理傳球、碎裂後才執行融合。`SnowDebris` 將碎片體積送回雪面，`Meltwater` 管理融水與排水。
+- `native/Snow3D.cpp` 保留 C 介面與 `Sim` 的時間步進。雪和水的質量由 `SnowMaterial` 管理，`SceneSources` 控制降雪與試驗場初始條件，`LedgeField` 更新窗沿。`BallGesture` 分配拖曳輸入，`GlobeSolver` 解算雪球，`GrainSolver` 透過 `NeighborGrid` 計算粒子接觸和流體作用。`SurfaceRenderer` 負責重建曲面，並與求解器共用 `SceneJobs`。
+- `Volume3.Check` 在載入時逐一比對五種記錄的大小及每個欄位的名稱、型別、位移。原生端使用 `BridgeLayout.h` 取得編譯器計算的位移。測試會故意交換兩個同型別欄位，並以同一批飛行資料對照 C# 和 C++ 兩端的判定。
 - `src/Rendering` 的 `SceneRenderer` 安排各層畫面與裁切範圍，`SnowRenderer` 繪製雪面和雪球。`src/Controls` 包含控制中心和三維試驗場。`Tuning` 定義設定值、預設值和範圍。
 - 兩套求解器只依賴 `ISnowballTransport` 的接收、送出和出口方向。`SnowLink` 處理電腦配對，`PhoneLink` 管理手機工作階段，`PhoneClients` 限制同時處理的連線並隔離單一連線的錯誤。手機頁面在 `phone/index.html`。
 - `tests/Snowfall.Tests.csproj` 連結相同產品原始碼，讓既有情境能檢查模擬內部狀態，測試輔助方法只出現在測試組件。`DistributionChecks` 另載入實際發行檔，檢查內嵌資源和測試程式隔離。正式發行包不含測試程式。

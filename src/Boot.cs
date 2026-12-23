@@ -1,13 +1,16 @@
 using System;
 using System.IO;
 
-[assembly: System.Reflection.AssemblyVersion("18.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("18.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("18.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("18.2.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion(Boot.DisplayVersion)]
 [assembly: System.Reflection.AssemblyProduct("Snowfall")]
 
 // The Physics2D library is an embedded, unmodified NuGet binary.
 class Boot
 {
+    internal const string DisplayVersion = "18.2.0-rc1";
+
     internal static void ResolveDependencies()
     {
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)

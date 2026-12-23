@@ -350,12 +350,7 @@ sealed partial class WeatherDesk : Window
         word.Margin = new Thickness(9, 0, 13, 1);
         brand.Children.Add(word);
         brand.Children.Add(Text("控制中心", 13, "#93ACC4", false));
-        var build = Text(
-            "v" + typeof(Boot).Assembly.GetName().Version.ToString(3),
-            11,
-            "#82C9D1",
-            true
-        );
+        var build = Text("v" + Boot.DisplayVersion, 11, "#82C9D1", true);
         build.ToolTip = "3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
         brand.Children.Add(
             new Controls.Border
