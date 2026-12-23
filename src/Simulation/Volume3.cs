@@ -1,225 +1,527 @@
 using System;
-using B=nkast.Aether.Physics2D.Dynamics;
-using Common=nkast.Aether.Physics2D.Common;
-using Contacts=nkast.Aether.Physics2D.Dynamics.Contacts;
-using Joints=nkast.Aether.Physics2D.Dynamics.Joints;
-using V=nkast.Aether.Physics2D.Common.Vector2;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
-using C=System.Windows.Controls;
-using System.Windows.Automation;
-using System.Runtime.InteropServices;
-using F=System.Windows.Forms;
-using D=System.Drawing;
-
-using System.Collections.Generic;
-using A=System.Windows.Automation;
 
 // Each worker owns exactly one native world. UI requests are coalesced,
 // so a slower high-resolution solve never creates a growing frame queue.
-sealed partial class Volume3 : IDisposable {
+sealed partial class Volume3 : IDisposable
+{
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Frame {
-        public float dt,gravity,settle,depth,spacing,cohesion,viscosity,flow,heat,melt,alpha;
-        public float sun,sx,sy,storm,axis,width,wind,limit,friction,strength,throwGain,maxRadius;
-        public float x,y,dragX,dragY,turn,pitch,flakes,speed,dropSize;
-        public int loops,grab,merge,mode,reset,drains,gate,fast,noWater,noSun,noStorm;
-        public float side,jolt;
+    internal struct Frame
+    {
+        public float dt,
+            gravity,
+            settle,
+            depth,
+            spacing,
+            cohesion,
+            viscosity,
+            flow,
+            heat,
+            melt,
+            alpha;
+        public float sun,
+            sx,
+            sy,
+            storm,
+            axis,
+            width,
+            wind,
+            limit,
+            friction,
+            strength,
+            throwGain,
+            maxRadius;
+        public float x,
+            y,
+            dragX,
+            dragY,
+            turn,
+            pitch,
+            flakes,
+            speed,
+            dropSize;
+        public int loops,
+            grab,
+            merge,
+            mode,
+            reset,
+            drains,
+            gate,
+            fast,
+            noWater,
+            noSun,
+            noStorm;
+        public float side,
+            jolt;
         public int shakeKey;
-        public float shakeSpeed,lowSun;
+        public float shakeSpeed,
+            lowSun;
     }
+
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Ledge {
-        public float x0,x1,y,z0,z1,baseX,span;
+    internal struct Ledge
+    {
+        public float x0,
+            x1,
+            y,
+            z0,
+            z1,
+            baseX,
+            span;
         public int key;
     }
+
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Sphere {
-        public float x,y,r,vx,vy,z,vz;
+    internal struct Sphere
+    {
+        public float x,
+            y,
+            r,
+            vx,
+            vy,
+            z,
+            vz;
         public int key;
     }
+
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Stats {
-        public int snow,water,balls,packed,added,west,east,broken,merged,thawed,live,steps,exported,removed;
-        public float time,zmin,zmax,press,energy;
+    internal struct Stats
+    {
+        public int snow,
+            water,
+            balls,
+            packed,
+            added,
+            west,
+            east,
+            broken,
+            merged,
+            thawed,
+            live,
+            steps,
+            exported,
+            removed;
+        public float time,
+            zmin,
+            zmax,
+            press,
+            energy;
     }
-    const string lib="SnowVolume.dll";
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_abi();
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_flight_size();
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_enter(IntPtr p,ref Flight shot);
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_take(IntPtr p,[Out] Flight[] shots,int capacity);
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern IntPtr snow_create(float w,float h,float depth,float spacing);
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern void snow_destroy(IntPtr p);
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_run(IntPtr p,ref Frame f,[In] Ledge[] strips,int count,[Out] Sphere[] balls,int capacity,out Stats stats);
-    [DllImport(lib,CallingConvention=CallingConvention.Cdecl)]static extern int snow_pixels(IntPtr p,[Out] int[] pixels,int width,int height);
-    static int Size(Type type){return Marshal.SizeOf(type);}
-    internal static void Check(){
-        if(!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,lib)))throw new FileNotFoundException(lib);
-        int stamp=1000000*Size(typeof(Frame))+10000*Size(typeof(Ledge))+100*Size(typeof(Stats))+Size(typeof(Sphere));
-        if(stamp!=snow_abi()||Size(typeof(Flight))!=snow_flight_size())throw new InvalidOperationException("SnowVolume.dll ABI");
+
+    const string lib = "SnowVolume.dll";
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_abi();
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_flight_size();
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_enter(IntPtr p, ref Flight shot);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_take(IntPtr p, [Out] Flight[] shots, int capacity);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern IntPtr snow_create(float w, float h, float depth, float spacing);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern void snow_destroy(IntPtr p);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_run(
+        IntPtr p,
+        ref Frame f,
+        [In] Ledge[] strips,
+        int count,
+        [Out] Sphere[] balls,
+        int capacity,
+        out Stats stats
+    );
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_pixels(IntPtr p, [Out] int[] pixels, int width, int height);
+
+    static int Size(Type type)
+    {
+        return Marshal.SizeOf(type);
     }
-    public static Frame Settings(Tuning o){
-        bool fast=o.Is("smooth3");
-        return new Frame{gravity=(float)o.Scale("gravity"),settle=(float)o.Scale("settle"),
-            noWater=1-o["water"],noSun=1-o["sun"],noStorm=1-o["storm"],
-            depth=fast?36:o["tank"],spacing=fast?7:o["spacing"],cohesion=(float)o.Scale("stick"),viscosity=(float)o.Scale("viscosity"),
-            flow=o["flow"],heat=(float)o.Scale("heat"),melt=(float)o.Scale("thaw"),alpha=(float)o.Scale("alpha"),
-            wind=(float)o.Scale("wind"),limit=o["height"],friction=(float)o.Scale("friction"),strength=(float)o.Scale("strength"),
-            throwGain=(float)o.Scale("throw"),maxRadius=o["maxRadius"],x=-999,y=-999,flakes=o["flakes"],
-            speed=(float)o.Scale("fall"),dropSize=(float)o.Scale("drops"),loops=fast?2:o["loops"],merge=o["merge"],drains=1,fast=fast?1:0};
+
+    internal static void Check()
+    {
+        if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, lib)))
+            throw new FileNotFoundException(lib);
+        int stamp =
+            1000000 * Size(typeof(Frame))
+            + 10000 * Size(typeof(Ledge))
+            + 100 * Size(typeof(Stats))
+            + Size(typeof(Sphere));
+        if (stamp != snow_abi() || Size(typeof(Flight)) != snow_flight_size())
+            throw new InvalidOperationException("SnowVolume.dll ABI");
     }
-    readonly float w,h;
-    readonly int width,height;
-    readonly object sync=new object();
-    readonly AutoResetEvent signal=new AutoResetEvent(false);
+
+    public static Frame Settings(Tuning o)
+    {
+        bool fast = o.Is("smooth3");
+        return new Frame
+        {
+            gravity = (float)o.Scale("gravity"),
+            settle = (float)o.Scale("settle"),
+            noWater = 1 - o["water"],
+            noSun = 1 - o["sun"],
+            noStorm = 1 - o["storm"],
+            depth = fast ? 36 : o["tank"],
+            spacing = fast ? 7 : o["spacing"],
+            cohesion = (float)o.Scale("stick"),
+            viscosity = (float)o.Scale("viscosity"),
+            flow = o["flow"],
+            heat = (float)o.Scale("heat"),
+            melt = (float)o.Scale("thaw"),
+            alpha = (float)o.Scale("alpha"),
+            wind = (float)o.Scale("wind"),
+            limit = o["height"],
+            friction = (float)o.Scale("friction"),
+            strength = (float)o.Scale("strength"),
+            throwGain = (float)o.Scale("throw"),
+            maxRadius = o["maxRadius"],
+            x = -999,
+            y = -999,
+            flakes = o["flakes"],
+            speed = (float)o.Scale("fall"),
+            dropSize = (float)o.Scale("drops"),
+            loops = fast ? 2 : o["loops"],
+            merge = o["merge"],
+            drains = 1,
+            fast = fast ? 1 : 0,
+        };
+    }
+
+    readonly float w,
+        h;
+    readonly int width,
+        height;
+    readonly object sync = new object();
+    readonly AutoResetEvent signal = new AutoResetEvent(false);
     readonly Thread worker;
-    const int MaxStroke=5;
-    readonly List<Frame> motion=new List<Frame>(MaxStroke-1);
-    bool stopped,waiting,ready;
+    const int MaxStroke = 5;
+    readonly List<Frame> motion = new List<Frame>(MaxStroke - 1);
+    bool stopped,
+        waiting,
+        ready;
     Frame input;
     Ledge[] pending;
-    int[] buffer,display;
+    int[] buffer,
+        display;
     int produced;
-    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+    readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     long rateStart;
-    public int FrameRate {get;private set;}
+    public int FrameRate { get; private set; }
     public readonly bool Reduced;
-    Sphere[] bodies=new Sphere[0];
+    Sphere[] bodies = new Sphere[0];
     Stats info;
-    public string Error {get;private set;}
-    public Stats Last {get;private set;}
-    public Sphere[] Balls {get;private set;}
-    public WriteableBitmap Image {get;private set;}
+    public string Error { get; private set; }
+    public Stats Last { get; private set; }
+    public Sphere[] Balls { get; private set; }
+    public WriteableBitmap Image { get; private set; }
     readonly ISnowballTransport link;
-    readonly Queue<Flight> incoming=new Queue<Flight>();
+    readonly Queue<Flight> incoming = new Queue<Flight>();
     internal Action<Volume3> OnFrame;
-    internal void Enter(Flight shot){
-        lock(sync){if(!stopped&&incoming.Count<32)incoming.Enqueue(shot);}
+
+    internal void Enter(Flight shot)
+    {
+        lock (sync)
+        {
+            if (!stopped && incoming.Count < 32)
+                incoming.Enqueue(shot);
+        }
     }
-    public Volume3(double logicalWidth,double logicalHeight,int pixelsX,int pixelsY,ISnowballTransport connection=null,bool reduced=false){
-        link=connection;
-        Reduced=reduced;
-        w=(float)logicalWidth;h=(float)logicalHeight;
-        width=reduced?(int)Math.Ceiling(pixelsX*.8):pixelsX;
-        height=reduced?(int)Math.Ceiling(pixelsY*.8):pixelsY;
-        Balls=new Sphere[0];
-        Image=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
-        buffer=new int[width*height];display=new int[width*height];
-        worker=new Thread(Run){IsBackground=true,Name="Snowfall 3D",Priority=ThreadPriority.BelowNormal};
+
+    public Volume3(
+        double logicalWidth,
+        double logicalHeight,
+        int pixelsX,
+        int pixelsY,
+        ISnowballTransport connection = null,
+        bool reduced = false
+    )
+    {
+        link = connection;
+        Reduced = reduced;
+        w = (float)logicalWidth;
+        h = (float)logicalHeight;
+        width = reduced ? (int)Math.Ceiling(pixelsX * .8) : pixelsX;
+        height = reduced ? (int)Math.Ceiling(pixelsY * .8) : pixelsY;
+        Balls = new Sphere[0];
+        Image = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+        buffer = new int[width * height];
+        display = new int[width * height];
+        worker = new Thread(Run)
+        {
+            IsBackground = true,
+            Name = "Snowfall 3D",
+            Priority = ThreadPriority.BelowNormal,
+        };
         worker.Start();
     }
-    internal bool WaitStopped(int milliseconds){return worker.Join(milliseconds);}
-    void Run(){
-        IntPtr scene=IntPtr.Zero;
-        try{
+
+    internal bool WaitStopped(int milliseconds)
+    {
+        return worker.Join(milliseconds);
+    }
+
+    void Run()
+    {
+        IntPtr scene = IntPtr.Zero;
+        try
+        {
             Check();
-            var pixels=new int[width*height];var faces=new Sphere[128];
-            var samples=new Frame[MaxStroke];
-            var arrivals=new Flight[32];var exits=new Flight[16];
-            float oldSpacing=0,oldDepth=0;
-            for(;;){
+            var pixels = new int[width * height];
+            var faces = new Sphere[128];
+            var samples = new Frame[MaxStroke];
+            var arrivals = new Flight[32];
+            var exits = new Flight[16];
+            float oldSpacing = 0,
+                oldDepth = 0;
+            for (; ; )
+            {
                 signal.WaitOne();
-                Frame f;Ledge[] strips;int segments,received=0;
-                lock(sync){
-                    if(stopped)break;
-                    if(!waiting)continue;
-                    f=input;strips=pending;waiting=false;
-                    motion.CopyTo(samples);segments=motion.Count;
-                    motion.Clear();samples[segments++]=f;
-                    while(incoming.Count>0)arrivals[received++]=incoming.Dequeue();
+                Frame f;
+                Ledge[] strips;
+                int segments,
+                    received = 0;
+                lock (sync)
+                {
+                    if (stopped)
+                        break;
+                    if (!waiting)
+                        continue;
+                    f = input;
+                    strips = pending;
+                    waiting = false;
+                    motion.CopyTo(samples);
+                    segments = motion.Count;
+                    motion.Clear();
+                    samples[segments++] = f;
+                    while (incoming.Count > 0)
+                        arrivals[received++] = incoming.Dequeue();
                 }
-                if(scene==IntPtr.Zero||f.spacing!=oldSpacing||f.depth!=oldDepth||(f.reset&1)!=0){
-                    if(scene!=IntPtr.Zero){snow_destroy(scene);scene=IntPtr.Zero;}
-                    scene=snow_create(w,h,f.depth,f.spacing);
-                    if(scene==IntPtr.Zero)throw new InvalidOperationException("volume size");
-                    oldSpacing=f.spacing;oldDepth=f.depth;
+                if (
+                    scene == IntPtr.Zero
+                    || f.spacing != oldSpacing
+                    || f.depth != oldDepth
+                    || (f.reset & 1) != 0
+                )
+                {
+                    if (scene != IntPtr.Zero)
+                    {
+                        snow_destroy(scene);
+                        scene = IntPtr.Zero;
+                    }
+                    scene = snow_create(w, h, f.depth, f.spacing);
+                    if (scene == IntPtr.Zero)
+                        throw new InvalidOperationException("volume size");
+                    oldSpacing = f.spacing;
+                    oldDepth = f.depth;
                 }
-                for(int j=0;j<received;j++)
-                    if(snow_enter(scene,ref arrivals[j])!=1)throw new InvalidOperationException("incoming sphere");
+                for (int j = 0; j < received; j++)
+                    if (snow_enter(scene, ref arrivals[j]) != 1)
+                        throw new InvalidOperationException("incoming sphere");
                 // Preserve transitions but don't spend an entire slow frame
                 // simulating a backlog of stale pointer samples.
-                float budget=f.fast!=0&&segments>1?.03f:.06f;
-                float elapsed=0;for(int i=0;i<segments;i++)elapsed+=samples[i].dt;
-                float ratio=elapsed>budget?budget/elapsed:1;
-                Stats stats=new Stats();int count=0;
-                for(int i=0;i<segments;i++){
-                    lock(sync){if(stopped)return;}
-                    int route=link==null?0:link.ExitRoute;
-                    samples[i].gate=Math.Sign(route);
-                    samples[i].dt*=ratio;
-                    count=snow_run(scene,ref samples[i],strips,strips.Length,faces,faces.Length,out stats);
-                    if(count<0||stats.live+stats.west+stats.east+stats.exported+stats.removed!=stats.added||float.IsNaN(stats.energy))
+                float budget = f.fast != 0 && segments > 1 ? .03f : .06f;
+                float elapsed = 0;
+                for (int i = 0; i < segments; i++)
+                    elapsed += samples[i].dt;
+                float ratio = elapsed > budget ? budget / elapsed : 1;
+                Stats stats = new Stats();
+                int count = 0;
+                for (int i = 0; i < segments; i++)
+                {
+                    lock (sync)
+                    {
+                        if (stopped)
+                            return;
+                    }
+                    int route = link == null ? 0 : link.ExitRoute;
+                    samples[i].gate = Math.Sign(route);
+                    samples[i].dt *= ratio;
+                    count = snow_run(
+                        scene,
+                        ref samples[i],
+                        strips,
+                        strips.Length,
+                        faces,
+                        faces.Length,
+                        out stats
+                    );
+                    if (
+                        count < 0
+                        || stats.live + stats.west + stats.east + stats.exported + stats.removed
+                            != stats.added
+                        || float.IsNaN(stats.energy)
+                    )
                         throw new InvalidOperationException("volume state");
-                    if(route!=0){
-                        int sent=snow_take(scene,exits,exits.Length);
-                        if(sent<0)throw new InvalidOperationException("outbound sphere");
-                        for(int j=0;j<sent;j++)if(!link.Depart(exits[j],route)){
-                            var rebound=exits[j];rebound.vx*=-.07f;
-                            snow_enter(scene,ref rebound);
-                        }
+                    if (route != 0)
+                    {
+                        int sent = snow_take(scene, exits, exits.Length);
+                        if (sent < 0)
+                            throw new InvalidOperationException("outbound sphere");
+                        for (int j = 0; j < sent; j++)
+                            if (!link.Depart(exits[j], route))
+                            {
+                                var rebound = exits[j];
+                                rebound.vx *= -.07f;
+                                snow_enter(scene, ref rebound);
+                            }
                     }
                 }
-                lock(sync){if(stopped)break;}
-                if(snow_pixels(scene,pixels,width,height)!=1)throw new InvalidOperationException("volume image");
-                var snapshot=count==0?EmptyBodies:new Sphere[count];Array.Copy(faces,snapshot,count);
-                lock(sync){
-                    if(stopped)break;
-                    var swap=buffer;buffer=pixels;pixels=swap;
-                    bodies=snapshot;info=stats;ready=true;
+                lock (sync)
+                {
+                    if (stopped)
+                        break;
                 }
-                var notify=OnFrame;
-                if(notify!=null)notify(this);
+                if (snow_pixels(scene, pixels, width, height) != 1)
+                    throw new InvalidOperationException("volume image");
+                var snapshot = count == 0 ? EmptyBodies : new Sphere[count];
+                Array.Copy(faces, snapshot, count);
+                lock (sync)
+                {
+                    if (stopped)
+                        break;
+                    var swap = buffer;
+                    buffer = pixels;
+                    pixels = swap;
+                    bodies = snapshot;
+                    info = stats;
+                    ready = true;
+                }
+                var notify = OnFrame;
+                if (notify != null)
+                    notify(this);
             }
-        }catch(Exception e){lock(sync){Error=e.Message;stopped=true;}}
-        finally{if(scene!=IntPtr.Zero)snow_destroy(scene);signal.Dispose();}
+        }
+        catch (Exception e)
+        {
+            lock (sync)
+            {
+                Error = e.Message;
+                stopped = true;
+            }
+        }
+        finally
+        {
+            if (scene != IntPtr.Zero)
+                snow_destroy(scene);
+            signal.Dispose();
+        }
     }
-    static readonly Sphere[] EmptyBodies=new Sphere[0];
-    static void CarryFling(ref Frame current,Frame older){
-        if(current.shakeKey==0){current.shakeKey=older.shakeKey;current.shakeSpeed=older.shakeSpeed;}
+
+    static readonly Sphere[] EmptyBodies = new Sphere[0];
+
+    static void CarryFling(ref Frame current, Frame older)
+    {
+        if (current.shakeKey == 0)
+        {
+            current.shakeKey = older.shakeKey;
+            current.shakeSpeed = older.shakeSpeed;
+        }
     }
-    public bool Update(Frame f,Ledge[] strips){
-        lock(sync){
-            if(stopped)return false;
-            if(waiting){
-                if(input.spacing!=f.spacing||input.depth!=f.depth||input.mode!=f.mode||(f.reset&1)!=0)motion.Clear();
-                else if(f.mode!=1&&(input.reset&3)==0&&(input.x!=f.x||input.y!=f.y||input.grab!=f.grab||
-                                    input.dragX!=f.dragX||input.dragY!=f.dragY)){
-                    if(motion.Count>=MaxStroke-1){
-                        if(motion[1].jolt!=0&&input.jolt==0)input.jolt=motion[1].jolt;
-                        CarryFling(ref input,motion[1]);
+
+    public bool Update(Frame f, Ledge[] strips)
+    {
+        lock (sync)
+        {
+            if (stopped)
+                return false;
+            if (waiting)
+            {
+                if (
+                    input.spacing != f.spacing
+                    || input.depth != f.depth
+                    || input.mode != f.mode
+                    || (f.reset & 1) != 0
+                )
+                    motion.Clear();
+                else if (
+                    f.mode != 1
+                    && (input.reset & 3) == 0
+                    && (
+                        input.x != f.x
+                        || input.y != f.y
+                        || input.grab != f.grab
+                        || input.dragX != f.dragX
+                        || input.dragY != f.dragY
+                    )
+                )
+                {
+                    if (motion.Count >= MaxStroke - 1)
+                    {
+                        if (motion[1].jolt != 0 && input.jolt == 0)
+                            input.jolt = motion[1].jolt;
+                        CarryFling(ref input, motion[1]);
                         motion.RemoveAt(1);
                     }
                     motion.Add(input);
-                }else{
-                    if(f.jolt==0)f.jolt=input.jolt;
-                    CarryFling(ref f,input);
-                    f.dt=Math.Min(f.fast!=0?.03f:.06f,f.dt+input.dt);
                 }
-                if((f.reset&1)==0)f.reset|=input.reset;
+                else
+                {
+                    if (f.jolt == 0)
+                        f.jolt = input.jolt;
+                    CarryFling(ref f, input);
+                    f.dt = Math.Min(f.fast != 0 ? .03f : .06f, f.dt + input.dt);
+                }
+                if ((f.reset & 1) == 0)
+                    f.reset |= input.reset;
             }
-            input=f;pending=strips;waiting=true;signal.Set();
+            input = f;
+            pending = strips;
+            waiting = true;
+            signal.Set();
         }
         return Receive();
     }
-    public bool Receive(){
-        lock(sync){
-            if(!ready)return false;
-            ready=false;Last=info;Balls=bodies;
-            var swap=display;display=buffer;buffer=swap;
+
+    public bool Receive()
+    {
+        lock (sync)
+        {
+            if (!ready)
+                return false;
+            ready = false;
+            Last = info;
+            Balls = bodies;
+            var swap = display;
+            display = buffer;
+            buffer = swap;
         }
         // The UI alone owns this third buffer. Never hold the queue lock
         // across a WPF upload, which may wait for the compositor.
-        Image.WritePixels(new Int32Rect(0,0,width,height),display,width*4,0);
-        produced++;long now=clock.ElapsedMilliseconds;
-        if(now-rateStart>=1000){FrameRate=(int)Math.Round(1000.0*produced/(now-rateStart));produced=0;rateStart=now;}
+        Image.WritePixels(new Int32Rect(0, 0, width, height), display, width * 4, 0);
+        produced++;
+        long now = clock.ElapsedMilliseconds;
+        if (now - rateStart >= 1000)
+        {
+            FrameRate = (int)Math.Round(1000.0 * produced / (now - rateStart));
+            produced = 0;
+            rateStart = now;
+        }
         return true;
     }
-    public void Dispose(){
-        lock(sync){if(stopped)return;stopped=true;signal.Set();}
+
+    public void Dispose()
+    {
+        lock (sync)
+        {
+            if (stopped)
+                return;
+            stopped = true;
+            signal.Set();
+        }
     }
 }

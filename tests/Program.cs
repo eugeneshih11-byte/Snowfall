@@ -1,18 +1,38 @@
 using System;
 using System.Runtime.InteropServices;
 
-static class TestProgram {
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    [STAThread] static void Main(string[] args){
+static class TestProgram
+{
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+
+    [STAThread]
+    static void Main(string[] args)
+    {
         Boot.ResolveDependencies();
         Run(args);
     }
+
     // Keep JIT resolution of physics types after the embedded DLL resolver.
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static void Run(string[] args){
+    [System.Runtime.CompilerServices.MethodImpl(
+        System.Runtime.CompilerServices.MethodImplOptions.NoInlining
+    )]
+    static void Run(string[] args)
+    {
         SetProcessDPIAware();
-        if(args.Length>0 && args[0]=="link-peer-test"){Drift.CheckPeer(args);return;}
-        try{Drift.Test();}
-        catch(Exception ex){Console.Error.WriteLine(ex);Environment.ExitCode=1;}
+        if (args.Length > 0 && args[0] == "link-peer-test")
+        {
+            Drift.CheckPeer(args);
+            return;
+        }
+        try
+        {
+            Drift.Test();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Environment.ExitCode = 1;
+        }
     }
 }

@@ -6,3 +6,11 @@
 *.png binary
 *.ico binary
 *.dll binary
+*.yml text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.props text eol=lf
+*.csproj text eol=lf
+QuickStart.txt text eol=crlf
+LICENSE text eol=lf
+.editorconfig text eol=lf

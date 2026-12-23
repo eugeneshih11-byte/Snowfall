@@ -1,0 +1,21 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,ps1,cmd,cpp,inl}]
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+
+[*.cs]
+max_line_length = 100
+
+[*.{props,csproj,yml,json}]
+indent_style = space
+indent_size = 2
+
+[*.{md,yml}]
+end_of_line = lf
