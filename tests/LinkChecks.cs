@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using static SnowPhysics;
@@ -451,14 +454,37 @@ partial class Drift
         );
     }
 
-    // The OS allocates UDP and TCP ephemeral ports independently. Reserve
-    // a free pair before testing the fallback, without retrying a failed
-    // handshake or changing the production port and timeout.
+    // Ask TCP first. Windows can repeatedly assign UDP ports inside ranges
+    // excluded for TCP. A race between releasing the probe and binding the
+    // two sockets is retried here, before any handshake or timeout begins.
     static void StartTestListener(SnowLink a, string key)
     {
         for (int attempt = 0; attempt < 12; attempt++)
         {
-            a.StartLoopback(null, 1, key, 0);
+            int port;
+            using (
+                var probe = new Socket(
+                    AddressFamily.InterNetwork,
+                    SocketType.Stream,
+                    ProtocolType.Tcp
+                )
+            )
+            {
+                probe.ExclusiveAddressUse = true;
+                probe.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+                port = ((IPEndPoint)probe.LocalEndPoint).Port;
+            }
+            try
+            {
+                a.StartLoopback(null, 1, key, 0, port);
+            }
+            catch (SocketException error)
+                when (error.SocketErrorCode == SocketError.AddressAlreadyInUse
+                    || error.SocketErrorCode == SocketError.AccessDenied
+                )
+            {
+                continue;
+            }
             if (a.HasTestListener)
                 return;
             a.Dispose();
@@ -563,6 +589,30 @@ partial class Drift
         );
     }
 
+    // A redirected .NET Framework writer may emit a UTF-8 signature on a
+    // UTF-8 console. Detect the encoding before checking the line length.
+    static string ReadPeerLine(Stream pipe)
+    {
+        using (var reader = new StreamReader(pipe, new UTF8Encoding(false, true), true))
+            return reader.ReadLine();
+    }
+
+    static void VerifyPeerEncoding()
+    {
+        string sample = new string('A', 20);
+        foreach (bool signature in new[] { false, true })
+        {
+            using (var pipe = new MemoryStream())
+            {
+                using (var writer = new StreamWriter(pipe, new UTF8Encoding(signature), 128, true))
+                    writer.WriteLine(sample);
+                pipe.Position = 0;
+                RequireLink(ReadPeerLine(pipe) == sample, "redirected UTF-8 line");
+            }
+        }
+        Console.WriteLine("PASS redirected peer input with and without UTF-8 signature");
+    }
+
     // The test peer is restricted to the same machine. Its ephemeral key
     // comes from a redirected pipe, never an argument or a settings file.
     internal static void CheckPeer(string[] args)
@@ -576,12 +626,18 @@ partial class Drift
             || port > 65535
             || !Console.IsInputRedirected
         )
+        {
+            Console.WriteLine("Missing loopback port or redirected input");
             return;
+        }
         try
         {
-            string key = Console.ReadLine();
+            string key = ReadPeerLine(Console.OpenStandardInput());
             if (key == null || key.Length != 20)
+            {
+                Console.WriteLine("Invalid input line length");
                 return;
+            }
             using (var peer = new SnowLink())
             {
                 peer.StartLoopback(IPAddress.Loopback, -1, key, port);
@@ -607,16 +663,23 @@ partial class Drift
                     }
                     Thread.Sleep(3);
                 }
+                Console.WriteLine(
+                    "Timed out: paired={0}, sent={1}, received={2}",
+                    peer.Paired,
+                    peer.Sent,
+                    peer.Received
+                );
             }
         }
         catch (Exception e)
         {
-            Console.WriteLine(e.Message);
+            Console.WriteLine("Peer failed ({0})", e.GetType().Name);
         }
     }
 
     static void VerifyPeerProcess()
     {
+        VerifyPeerEncoding();
         using (var peer = new SnowLink())
         {
             string key = SnowLink.NewKey();
@@ -694,11 +757,17 @@ internal sealed partial class SnowLink
         skip = offlineUdpTest;
     }
 
-    internal void StartLoopback(IPAddress partner, int side, string key, int partnerPort)
+    internal void StartLoopback(
+        IPAddress partner,
+        int side,
+        string key,
+        int partnerPort,
+        int localPort = 0
+    )
     {
         if (partner != null && !IPAddress.IsLoopback(partner))
             throw new ArgumentException("loopback only");
-        Open(IPAddress.Loopback, partner, side, key, 0, partnerPort);
+        Open(IPAddress.Loopback, partner, side, key, localPort, partnerPort);
     }
 
     // Only available to the loopback regression test. This never modifies
