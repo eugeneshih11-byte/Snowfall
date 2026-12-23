@@ -29,12 +29,14 @@ try {
     }
     Build-DesktopProject 'src\Snowfall.csproj'
     Copy-Item -LiteralPath src\bin\Release\net48\Snowfall.exe -Destination $out.FullName -Force
-    Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,vendor\QRCoder-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt -Destination $out.FullName -Force
+    Copy-Item -LiteralPath native\SnowVolume.dll,vendor\Aether-Notice.txt,vendor\QRCoder-Notice.txt,tools\Stop-Snowfall.cmd,tools\Add-Shortcuts.cmd,QuickStart.txt,LICENSE -Destination $out.FullName -Force
     if($Test){
         Build-DesktopProject 'tests\Snowfall.Tests.csproj'
         $testDir='tests\bin\Release\net48'
         Copy-Item -LiteralPath dist\SnowVolume.dll,dist\datachannel.dll -Destination $testDir -Force
         $runner=(Resolve-Path -LiteralPath "$testDir\Snowfall.Tests.exe").Path
+        & $runner --package (Join-Path $out.FullName 'Snowfall.exe')
+        if($LASTEXITCODE){throw 'Production executable failed its smoke test'}
         $report=New-Item -ItemType Directory -Path .\validation -Force
         Set-Location -LiteralPath $report.FullName
         $log=(& $runner | Out-String)

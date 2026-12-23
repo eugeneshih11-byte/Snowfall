@@ -1,0 +1,35 @@
+name: Windows desktop
+on:
+  push:
+    branches-ignore: [gh-pages]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore pinned formatter
+        run: dotnet tool restore
+      - name: Check C# formatting
+        run: dotnet csharpier --check src tests
+      - name: Verify native solver, desktop scenarios and release executable
+        run: ./Build.ps1 -NativeTest -Test
+      - name: Check the portable ZIP and its extracted executable
+        run: |
+          ./tools/Pack.ps1 -Destination ./validation/Snowfall.zip
+          Expand-Archive -LiteralPath ./validation/Snowfall.zip -DestinationPath ./validation/app
+          ./tests/bin/Release/net48/Snowfall.Tests.exe --package ./validation/app/Snowfall.exe

@@ -9,6 +9,12 @@ static class TestProgram
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--package")
+        {
+            SetProcessDPIAware();
+            Environment.ExitCode = DistributionChecks.Run(args[1]);
+            return;
+        }
         Boot.ResolveDependencies();
         Run(args);
     }
