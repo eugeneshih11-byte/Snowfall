@@ -24,6 +24,29 @@ internal sealed class SnowGesture : ISnowballPointer
     readonly SurfaceSet surfaces;
     readonly List<Snowball> balls;
     public Snowball Held { get; private set; }
+    readonly ISnowballTransport link;
+    int edgeRoute;
+    double edgeSpeed,
+        edgeAge;
+
+    // A large ball touches the boundary before the pointer reaches it.
+    // Keep the first impact briefly, without accumulating spring pressure.
+    internal bool CatchEdge(double speed)
+    {
+        int route = link == null ? 0 : link.Exits.For(speed);
+        if (route == 0)
+            return false;
+        if (edgeRoute != route && Math.Abs(speed) >= 24)
+        {
+            edgeSpeed = speed;
+            edgeRoute = route;
+            edgeAge = 0;
+        }
+        return true;
+    }
+
+    bool AtEdge(Snowball q) => edgeRoute < 0 ? q.x <= q.r + 3 : q.x >= w - q.r - 3;
+
     internal bool HasJoint => pull != null;
     internal Snowball Driven => driven;
     double last = -1000,
@@ -35,7 +58,8 @@ internal sealed class SnowGesture : ISnowballPointer
         Tuning options,
         BodyWorld bodies,
         SurfaceSet surfaces,
-        List<Snowball> balls
+        List<Snowball> balls,
+        ISnowballTransport link
     )
     {
         w = width;
@@ -44,6 +68,7 @@ internal sealed class SnowGesture : ISnowballPointer
         this.bodies = bodies;
         this.surfaces = surfaces;
         this.balls = balls;
+        this.link = link;
     }
 
     internal void ReleaseSweep(Snowball q)
@@ -70,7 +95,12 @@ internal sealed class SnowGesture : ISnowballPointer
     internal void UpdatePull(Snowball q)
     {
         if (q == Held && pull != null)
+        {
             pull.MaxForce = q.body.Mass * 1040;
+            edgeAge += FixedDt;
+            if (edgeRoute != 0 && (!AtEdge(q) || link.Exits.For(edgeSpeed) != edgeRoute))
+                edgeRoute = 0;
+        }
     }
 
     internal void Apply(Snowball q, double resistance, double gravityScale, MotionFrame motion)
@@ -130,6 +160,7 @@ internal sealed class SnowGesture : ISnowballPointer
 
         bodies.Fit(q);
         // Store the grab point relative to the ball as it shrinks.
+        edgeRoute = 0;
         Held = q;
         ox = (q.x - p.X) / q.r;
         oy = (q.y - p.Y) / q.r;
@@ -148,6 +179,8 @@ internal sealed class SnowGesture : ISnowballPointer
         if (Held == null || pull == null)
             return;
         double r = Held.r;
+        if (edgeRoute != 0 && (edgeRoute < 0 ? p.X + ox * r > r + 3 : p.X + ox * r < w - r - 3))
+            edgeRoute = 0;
         // Let the cursor reach the wall. The solver must arrest the ball,
         // otherwise the dragging spring brakes one radius before impact.
         pull.WorldAnchorB = Vec(Limit(p.X + ox * r, 0, w), Limit(p.Y + oy * r, r, h - r));
@@ -165,6 +198,12 @@ internal sealed class SnowGesture : ISnowballPointer
         }
         var q = Held;
         BodyWorld.ReadBody(q);
+        if (edgeRoute != 0 && edgeAge <= .10 && AtEdge(q) && link.Exits.For(edgeSpeed) == edgeRoute)
+        {
+            q.v = edgeSpeed;
+            q.body.LinearVelocity = Vec(q.v, q.u);
+        }
+        edgeRoute = 0;
         double v = Math.Sqrt(q.u * q.u + q.v * q.v);
         double power = options.Scale("throw");
         if ((v > 0 && Math.Abs(power - 1) > .001) || v > 1575)

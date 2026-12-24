@@ -206,7 +206,7 @@ class DesktopOverlay : Window
     {
         play.Checked = settings.Is("pickup");
         previewMenu.Checked = settings.Is("preview");
-        taskPreview.paused = paused || !previewMenu.Checked;
+        taskPreview.Pause(paused || !previewMenu.Checked);
         autoMenu.Checked = settings.Is("auto");
         strongMenu.Checked = settings.Is("strong");
         foreach (var pair in weatherMenus)
@@ -244,6 +244,8 @@ class DesktopOverlay : Window
             grip.Hide();
         }
         drift.Configure();
+        if (paused)
+            drift.VolumeView.Solver?.Suspend(true);
         PublishSettings();
         saveAt = watch.Elapsed.TotalSeconds + .32;
         if (panel != null)
@@ -329,7 +331,7 @@ class DesktopOverlay : Window
         }
         if (command == "lab")
         {
-            if (!settings.Is("volume") || !drift.InVolume)
+            if (paused || !settings.Is("volume") || !drift.InVolume)
                 return;
             if (lab == null)
             {
@@ -352,11 +354,18 @@ class DesktopOverlay : Window
         if (command == "pause")
         {
             paused = !paused;
+            lab?.SuspendDesktop(paused);
+            drift.VolumeView.Solver?.Suspend(paused);
+            network.Phone.Tick(!paused, drift.MobileWeather);
+            network.Pump(!paused);
+            timer.Interval = TimeSpan.FromMilliseconds(paused ? 100 : 16);
             PublishSettings();
             previous = watch.Elapsed.TotalSeconds;
             if (paused)
             {
                 drift.Release();
+                if (grip.IsMouseCaptured)
+                    grip.ReleaseMouseCapture();
                 grip.Hide();
                 Hide();
             }
@@ -491,20 +500,11 @@ class DesktopOverlay : Window
             }
         );
         menu.Items.Add(
-            "跨電腦丟雪球",
+            "裝置連線",
             null,
             delegate
             {
                 OpenDesk(null, true);
-            }
-        );
-        menu.Items.Add(
-            "手機丟雪球",
-            null,
-            delegate
-            {
-                OpenDesk();
-                panel.SelectPage(6);
             }
         );
         volumeMenu = new WinForms.ToolStripMenuItem("3D 模擬") { CheckOnClick = true };
@@ -624,7 +624,7 @@ class DesktopOverlay : Window
         tray.Visible = true;
         Closed += delegate
         {
-            taskPreview.closed = true;
+            taskPreview.Stop();
             timer.Stop();
             motionInput.Enable(false, 1);
             drift.CloseVolume();
@@ -672,19 +672,34 @@ class DesktopOverlay : Window
                 OpenDesk();
             if (connect.WaitOne(0))
                 OpenDesk(null, true);
-            network.Phone.Tick(!paused, drift.MobileWeather);
-            network.Pump(!paused);
-            if (panel != null && watch.Elapsed.TotalSeconds >= linkRefresh)
+            bool linked = network.Running || network.Phone.Running;
+            if (linked)
+            {
+                network.Phone.Tick(!paused, drift.MobileWeather);
+                network.Pump(!paused);
+            }
+            if (
+                panel != null
+                && panel.IsVisible
+                && panel.WindowState != WindowState.Minimized
+                && watch.Elapsed.TotalSeconds >= linkRefresh
+            )
             {
                 panel.RefreshLink(paused);
                 linkRefresh = watch.Elapsed.TotalSeconds + .18;
             }
             if (watch.Elapsed.TotalSeconds >= saveAt)
                 SaveNow();
+            if (paused)
+            {
+                // Service the tray, shortcuts and existing peers without running the render clock.
+                var idle = TimeSpan.FromMilliseconds(linked ? 100 : 300);
+                if (timer.Interval != idle)
+                    timer.Interval = idle;
+                return;
+            }
             if (panel != null && panel.ShowVolumeStats)
                 panel.VolumeStatus(drift.VolumeLabel);
-            if (paused)
-                return;
             if (area != SystemParameters.WorkArea)
                 ResizeArea();
             PositionSnow();

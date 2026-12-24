@@ -247,8 +247,82 @@ internal static class LinkChecks
         }
     }
 
+    internal static void VerifyFastEdges()
+    {
+        foreach (bool held in new[] { false, true })
+        foreach (bool volume in new[] { false, true })
+        foreach (int side in new[] { 1, -1 })
+            using (var sender = new SnowLink())
+            using (var receiver = new SnowLink())
+            {
+                if (side == 1)
+                    PairLocal(sender, receiver);
+                else
+                    PairLocal(receiver, sender);
+                var desk = LocalScreen(sender, volume, 800, 520);
+                try
+                {
+                    desk.Enter(
+                        new Flight
+                        {
+                            r = 72,
+                            y = .45f,
+                            z = .5f,
+                            vx = side * (held ? 24 : 2200),
+                            inset = 68,
+                        }
+                    );
+                    Action tick = () =>
+                    {
+                        if (volume)
+                            VolumeChecks.TestVolumeFrame(desk, -99, -99);
+                        else
+                            desk.Step(.02, -99, -99);
+                        sender.Pump(true);
+                        receiver.Pump(true);
+                    };
+                    string mode = (volume ? "3D" : "2D") + " side " + side + " held " + held;
+                    if (held)
+                    {
+                        tick();
+                        var point = new Point(side > 0 ? 660 : 140, 234);
+                        var q = desk.Hit(point);
+                        RequireLink(q != null, "grabbable " + mode);
+                        desk.Grab(q, point);
+                        tick();
+                        desk.Drag(new Point(side > 0 ? 799 : 1, 234), .02);
+                        for (int i = 0; i < (volume ? 2 : 4); i++)
+                            tick();
+                        RequireLink(receiver.Received == 0, "no send before release " + mode);
+                        RequireLink(
+                            (volume ? desk.VolumeView.Solver.Balls.Length : desk.Plane.Balls.Count)
+                                == 1,
+                            "connected edge shattered held large ball " + mode
+                        );
+                        desk.Release();
+                    }
+                    for (int i = 0; i < 14 && receiver.Received == 0; i++)
+                        tick();
+                    Flight shot;
+                    RequireLink(
+                        receiver.Take(out shot)
+                            && receiver.Received == 1
+                            && Math.Abs(shot.r - 72) < .01
+                            && shot.vx * side > 300,
+                        "large ball did not cross " + mode
+                    );
+                    Console.WriteLine("PASS large ball " + mode + " speed " + shot.vx);
+                }
+                finally
+                {
+                    desk.CloseVolume();
+                }
+            }
+    }
+
     internal static void VerifyLinks()
     {
+        VerifyFastEdges();
         VerifyPacing();
         CheckScreenOrder();
         CheckFallback();

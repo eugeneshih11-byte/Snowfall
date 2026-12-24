@@ -186,8 +186,7 @@ sealed partial class WeatherDesk : Window
         "太陽與融水",
         "雪球物理",
         "三維模擬",
-        "跨電腦丟雪球",
-        "手機丟雪球",
+        "裝置連線",
     };
     static readonly string[] icons =
     {
@@ -667,7 +666,7 @@ sealed partial class WeatherDesk : Window
 
     internal void SelectPage(int n)
     {
-        page = n;
+        page = n == 6 ? 5 : n;
         heading.Text = titles[page];
         if (n >= 5)
             SaveStatus("配對僅本次有效");
@@ -695,9 +694,7 @@ sealed partial class WeatherDesk : Window
         if (page == 2)
             rows.Children.Add(trajectory);
         if (page == 5)
-            ShowLink();
-        if (page == 6)
-            ShowPhone();
+            OpenDevices(DeviceView.Overview);
         foreach (var option in Tuning.Options)
             if (option.page == page && !weatherSwitches.ContainsKey(option.key))
             {
@@ -726,8 +723,8 @@ sealed partial class WeatherDesk : Window
         modeSwitch.IsChecked = active;
         if (pageSwitch != null)
             pageSwitch.IsChecked = active;
-        laboratory.IsEnabled = active;
-        laboratory.Opacity = active ? 1 : .48;
+        laboratory.IsEnabled = active && !tiltPaused;
+        laboratory.Opacity = laboratory.IsEnabled ? 1 : .48;
         if (!active)
             particleCount.Text = "目前使用 2D，開啟 3D 後即可進入試驗場";
         else if (particleCount.Text.StartsWith("目前使用 2D"))
@@ -756,6 +753,8 @@ sealed partial class WeatherDesk : Window
         if (tiltPaused != paused)
         {
             tiltPaused = paused;
+            laboratory.IsEnabled = model.Is("volume") && !paused;
+            laboratory.Opacity = laboratory.IsEnabled ? 1 : .48;
             MotionStatus();
         }
         var label = paused ? "已暫停" : weather;

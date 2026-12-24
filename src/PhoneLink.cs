@@ -109,6 +109,8 @@ internal sealed partial class PhoneLink : IDisposable
         {
             sky = weather;
             ready = playing;
+            if (motion != null)
+                motion.Paused = !playing;
             long now = clock.ElapsedMilliseconds;
             if (!playing)
                 Route = 0;

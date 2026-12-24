@@ -30,7 +30,8 @@ partial class WeatherDesk
 
     internal void Snapshot(int n, string file)
     {
-        SelectPage(n);
+        if (n >= 0)
+            SelectPage(n);
         State(
             n == 2 ? "晴天"
                 : n == 1 ? "暴風雪"
@@ -51,6 +52,28 @@ partial class WeatherDesk
     internal void VerifyLinkLayout()
     {
         if (
+            nav.Length != 6
+            || heading.Text != "裝置連線"
+            || deviceView != DeviceView.Overview
+            || linkPanel != null
+            || phoneQr != null
+        )
+            throw new Exception("device overview leaked setup");
+        OpenDevices(DeviceView.Add);
+        Snapshot(-1, "device-add.png");
+        if (linkPanel != null || phoneQr != null)
+            throw new Exception("eager pairing controls");
+        OpenDevices(DeviceView.Scan);
+        if (phoneQr == null || linkPanel != null || Phone.Running)
+            throw new Exception("scan setup");
+        OpenDevices(DeviceView.Overview);
+        OpenDevices(DeviceView.Code);
+        if (rows.Children.Contains(phoneState) || Phone.Running)
+            throw new Exception("inactive scan form");
+        Console.WriteLine(
+            "PASS single device hub, pairing controls on demand, no automatic listener"
+        );
+        if (
             linkPanel == null
             || role != 1
             || !codeField.IsReadOnly
@@ -61,9 +84,10 @@ partial class WeatherDesk
         ArrangeScreens(-1, false);
         if (codeField.IsReadOnly || peerRow.Visibility != Visibility.Collapsed || trial.IsEnabled)
             throw new Exception("right join controls");
-        Snapshot(5, "join14.png");
+        Snapshot(-1, "join14.png");
         SelectPage(0);
         SelectPage(5);
+        OpenDevices(DeviceView.Code);
         if (role != -1 || codeField.IsReadOnly || model["seat"] != 2 || shownSeat != -1)
             throw new Exception("join page focus");
         ArrangeScreens(screens.Seat, true);
@@ -76,7 +100,14 @@ partial class WeatherDesk
 
     internal void VerifyPairedPanel()
     {
-        Snapshot(5, "paired14.png");
+        Snapshot(5, "device-live.png");
+        if (
+            codeDevice.Visibility != Visibility.Visible
+            || scanDevice.Visibility != Visibility.Collapsed
+        )
+            throw new Exception("active device list");
+        OpenDevices(DeviceView.Code);
+        Snapshot(-1, "paired14.png");
         if (
             !trial.IsEnabled
             || !wasPaired
@@ -107,6 +138,7 @@ partial class WeatherDesk
     internal void VerifyWaitingPanel()
     {
         SelectPage(5);
+        OpenDevices(DeviceView.Code);
         string initial = link.Invitation;
         string address = "10.23.45.67";
         string invitation = address + "/" + SnowLink.FormatKey(SnowLink.NewKey());
@@ -164,7 +196,7 @@ partial class WeatherDesk
         if (!linkStatus.Text.Contains("雪景暫停"))
             throw new Exception("waiting paused hint");
         RefreshLink(false);
-        Snapshot(5, "waiting14.png");
+        Snapshot(-1, "waiting14.png");
         SetRole(-1);
         if (
             link.Running

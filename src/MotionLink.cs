@@ -88,6 +88,7 @@ internal sealed class MotionLink : IDisposable
 
     // Only fixed reason codes cross the network. Never include paths, SDP or exceptions.
     internal string Failure => failure;
+    internal volatile bool Paused;
     volatile string failure;
 
     internal static string Describe(string code)
@@ -293,7 +294,7 @@ internal sealed class MotionLink : IDisposable
                 int rc = rtcReceiveMessage(channel, data, ref length);
                 if (rc == -3)
                 {
-                    Thread.Sleep(10);
+                    Thread.Sleep(Paused ? 100 : 10);
                     continue;
                 }
                 if (

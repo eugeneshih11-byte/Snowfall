@@ -127,7 +127,7 @@ internal sealed class ContactRules
                     {
                         r = (float)q.r,
                         y = (float)(q.body.Position.Y * Scale / h),
-                        vx = v.X * (float)Scale,
+                        vx = (float)Limit(v.X * (float)Scale, -2300, 2300),
                         vy = v.Y * (float)Scale,
                         spin = q.body.AngularVelocity,
                         angle = (float)Math.IEEERemainder(q.body.Rotation, 2 * Math.PI),

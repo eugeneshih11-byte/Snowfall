@@ -738,12 +738,19 @@ sealed partial class WeatherDesk
     public void RefreshLink(bool paused)
     {
         linkPaused = paused;
-        if (page == 6)
+        if (page != 5)
+            return;
+        if (deviceView == DeviceView.Overview)
+        {
+            RefreshDevices();
+            return;
+        }
+        if (deviceView == DeviceView.Scan)
         {
             RefreshPhone(paused);
             return;
         }
-        if (page != 5 || linkPanel == null)
+        if (deviceView != DeviceView.Code || linkPanel == null)
             return;
         bool running = link != null && link.Running,
             paired = running && link.Paired;

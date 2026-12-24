@@ -43,7 +43,7 @@ internal sealed class PlanarScene
         this.sky = sky;
         this.water = water;
         Bodies = new BodyWorld(w, h, surfaces);
-        Gesture = new SnowGesture(w, h, options, Bodies, surfaces, Balls);
+        Gesture = new SnowGesture(w, h, options, Bodies, surfaces, Balls, link);
         Contacts = new ContactRules(h, link, surfaces.Floor, Bodies, Balls, Gesture);
         Debris = new SnowDebris(w, h, random, Bodies);
     }
@@ -244,6 +244,8 @@ internal sealed class PlanarScene
                 Detach(q);
                 continue;
             }
+            if (q == Gesture.Held && q.wallIn != 0 && Gesture.CatchEdge(q.wallIn))
+                continue;
             if (q.wallIn != 0 && RollingContact.WallFracture(q, Contacts.Strength))
             {
                 Burst(q, Math.Abs(q.wallIn), Math.Sign(q.wallIn));

@@ -229,6 +229,7 @@ sealed partial class Volume3 : IDisposable
     readonly Thread worker;
     const int MaxStroke = 5;
     readonly List<Frame> motion = new List<Frame>(MaxStroke - 1);
+    bool suspended;
     bool stopped,
         waiting,
         ready;
@@ -325,7 +326,7 @@ sealed partial class Volume3 : IDisposable
                 {
                     if (stopped)
                         break;
-                    if (!waiting)
+                    if (!waiting || suspended)
                         continue;
                     f = input;
                     strips = pending;
@@ -380,6 +381,8 @@ sealed partial class Volume3 : IDisposable
                     {
                         if (stopped)
                             return;
+                        if (suspended)
+                            break;
                     }
                     var routes = link == null ? default(ExitRoutes) : link.Exits;
                     samples[i].gate = routes.Gate;
@@ -419,6 +422,8 @@ sealed partial class Volume3 : IDisposable
                 {
                     if (stopped)
                         break;
+                    if (suspended)
+                        continue;
                 }
                 if (snow_pixels(scene, pixels, width, height) != 1)
                     throw new InvalidOperationException("volume image");
@@ -467,11 +472,24 @@ sealed partial class Volume3 : IDisposable
         }
     }
 
+    internal void Suspend(bool value)
+    {
+        lock (sync)
+        {
+            suspended = value;
+            if (value)
+            {
+                waiting = false;
+                motion.Clear();
+            }
+        }
+    }
+
     public bool Update(Frame f, Ledge[] strips)
     {
         lock (sync)
         {
-            if (stopped)
+            if (stopped || suspended)
                 return false;
             if (waiting)
             {

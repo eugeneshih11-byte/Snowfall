@@ -19,8 +19,26 @@ class TaskPreview
     static extern bool IsWindowVisible(IntPtr h);
 
     public volatile Pane Current;
-    public volatile bool closed,
-        paused;
+    readonly ManualResetEventSlim enabled = new ManualResetEventSlim(true);
+    volatile bool closed;
+
+    public void Pause(bool value)
+    {
+        if (value)
+        {
+            enabled.Reset();
+            Current = null;
+        }
+        else
+            enabled.Set();
+    }
+
+    public void Stop()
+    {
+        closed = true;
+        enabled.Set();
+    }
+
     readonly System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
     readonly List<Rect> buttons = new List<Rect>();
     long updated = -10000,
@@ -66,10 +84,16 @@ class TaskPreview
             int ms = 140;
             try
             {
-                if (paused)
+                if (!enabled.IsSet)
+                {
                     Reset();
-                else
-                    ms = Tick();
+                    enabled.Wait();
+                    if (closed)
+                        break;
+                }
+                ms = Tick();
+                if (!enabled.IsSet)
+                    Reset();
             }
             catch (Exception)
             {

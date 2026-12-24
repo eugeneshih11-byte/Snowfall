@@ -55,8 +55,11 @@ internal sealed class SnowSurface
 
     // Mass is expressed as compact-snow volume. A 2D column represents
     // 24 DIPs of effective depth at the chosen loose/packed density ratio.
-    public double time,
-        stored;
+    public double time;
+
+    // Keep compressed snow under the column that received it. It can be
+    // exposed by digging, melt there, or fall with that part of a ledge.
+    readonly double[] packed = new double[321];
     double unstable;
     public double heightLimit = 64,
         maxBall = 43;
@@ -153,14 +156,13 @@ internal sealed class SnowSurface
             amount = 0,
             center = 0,
             level = 0;
-        double first = 0,
-            whole = Total() - stored;
+        double first = 0;
         for (int i = 0; i <= 320; i++)
         {
-            if (snow[i] <= 0)
+            if (snow[i] <= 0 && packed[i] <= 0)
                 continue;
             double at = x + i * w / 320 + carry;
-            double volume = snow[i] * oldUnit * (1 + stored / Math.Max(.000001, whole));
+            double volume = snow[i] * oldUnit + packed[i];
             double k = (at - left) * 320 / width;
             if (!lost && k >= 0 && k <= 320)
             {
@@ -184,19 +186,16 @@ internal sealed class SnowSurface
         }
         if (amount > 0)
             scene.Shed(center / amount, level / amount, amount, driftSpeed);
-        if (whole <= 0 && stored > 0)
-            scene.Shed(x + w * .5, y - 2, stored, driftSpeed);
         var swap = snow;
         snow = shifted;
         shifted = swap;
-        stored = 0;
         x = left;
         w = width;
         y = top;
         for (int i = 0; i <= 320; i++)
         {
             double excess = Math.Max(0, snow[i] - Peak(i));
-            stored += excess * newUnit;
+            packed[i] = excess * newUnit;
             snow[i] -= excess;
         }
         if (lost || Total() < .001)
@@ -220,9 +219,9 @@ internal sealed class SnowSurface
 
     public double Total()
     {
-        double total = stored;
+        double total = 0;
         for (int i = 0; i <= 320; i++)
-            total += snow[i] * Unit;
+            total += snow[i] * Unit + packed[i];
         return total;
     }
 
@@ -296,11 +295,17 @@ internal sealed class SnowSurface
                 );
                 weather.MeltOn(this, at, (priorDepth - snow[i]) * Unit);
             }
-            double surplus = stored;
-            stored *= Math.Exp(-amount * 1.8);
-            if (stored < .001)
-                stored = 0;
-            weather.MeltOn(this, x + w * .5, surplus - stored);
+            double retention = Math.Exp(-amount * 1.8);
+            for (int i = 0; i <= 320; i++)
+            {
+                if (packed[i] <= 0)
+                    continue;
+                double priorMass = packed[i];
+                packed[i] *= retention;
+                if (packed[i] < .001)
+                    packed[i] = 0;
+                weather.MeltOn(this, x + i * w / 320, priorMass - packed[i]);
+            }
             return;
         }
         double prior = time;
@@ -372,11 +377,13 @@ internal sealed class SnowSurface
             snow[i] -= transfer;
             snow[i + 1] += transfer;
         }
-        if (stored > 0)
+        for (int i = 0; i <= 320; i++)
         {
-            double remaining = stored;
-            stored = 0;
-            Deposit(x + w * .5, remaining, w * .6);
+            if (packed[i] <= 0)
+                continue;
+            double expose = Math.Min(packed[i], Math.Max(0, Peak(i) - snow[i]) * Unit);
+            snow[i] += expose / Unit;
+            packed[i] -= expose;
         }
     }
 
@@ -397,12 +404,22 @@ internal sealed class SnowSurface
         if (volume <= 0)
             return;
         double available = volume / Unit;
-        unstable = .72;
         int center = (int)Limit(Math.Round((at - x) * 320 / w), 0, 320);
         int span = (int)Limit(Math.Ceiling(width * 320 / w), 1, 320);
         double norm = 0;
         int first = Math.Max(0, center - span),
             last = Math.Min(320, center + span);
+        // Loose snow can slide down a local bank by at most one bank height.
+        // Stop at a gap in the supporting surface, even if snow lies beyond it.
+        int reach = Math.Max(span, (int)Math.Ceiling(Ceiling * 320 / w));
+        int left = center,
+            right = center;
+        while (left > 0 && center - left < reach && Open(x + (left - 1) * w / 320))
+            left--;
+        while (right < 320 && right - center < reach && Open(x + (right + 1) * w / 320))
+            right++;
+        first = Math.Max(first, left);
+        last = Math.Min(last, right);
         for (int i = first; i <= last; i++)
             norm += span + 1 - Math.Abs(i - center);
         double unit = available / norm;
@@ -415,14 +432,13 @@ internal sealed class SnowSurface
             snow[i] += take;
             available -= take;
         }
-        // At a hard cap spread into the nearest low spots. Only a
-        // completely full shelf needs a reserve until a channel is dug.
-        for (int j = 0; available > 1e-9 && j <= 320; j++)
+        // Pack any remaining volume under the landing point.
+        for (int j = 0; available > 1e-9 && j <= reach; j++)
         {
             for (int k = 0; k < (j == 0 ? 1 : 2); k++)
             {
                 int i = center + (k == 0 ? j : -j);
-                if (i < 0 || i > 320)
+                if (i < left || i > right)
                     continue;
                 double take = Math.Min(Math.Max(0, Peak(i) - snow[i]), available);
                 snow[i] += take;
@@ -430,7 +446,9 @@ internal sealed class SnowSurface
             }
         }
         if (available > 1e-9)
-            stored += available * Unit;
+            packed[center] += available * Unit;
+        if (available < volume / Unit)
+            unstable = .72;
     }
 
     public double Seed(double position)

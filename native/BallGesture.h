@@ -9,13 +9,26 @@ class BallGesture {
     Frame& frame;
     const vector<Ledge>& ledges;
     float px = -999, py = -999, contactOffset = 0, gripX = 0, gripY = 0;
+    float edgeSpeed = 0, edgeAge = 0;
+    bool stillAtEdge(const Globe& q) const {
+        const int side = edgeSpeed < 0 ? -1 : 1;
+        if (frame.mode || (frame.gate != 2 && frame.gate != side))
+            return false;
+        return side < 0 ? q.x.x <= q.r + 3 && frame.dragX <= q.r + 3
+                        : q.x.x >= space.width - q.r - 3 && frame.dragX >= space.width - q.r - 3;
+    }
     void pushControl(float x, float y, float dt) {
+        edgeAge += dt;
         float dx = x - px;
         stroke = max(0.f, stroke - dt);
         if (frame.grab != held) {
             for (auto& q : material.balls)
-                if (q.id == held)
+                if (q.id == held) {
+                    if (!frame.grab && edgeSpeed && edgeAge <= .101f && stillAtEdge(q))
+                        q.v.x = edgeSpeed;
                     q.v = limited(q.v * frame.throwGain, 1650);
+                }
+            edgeSpeed = 0;
             held = frame.grab;
             rolling = 0;
             stroke = 0;
@@ -123,6 +136,18 @@ class BallGesture {
     }
 
   public:
+    // A held sphere can reach an open edge before the mouse button comes up.
+    // Remember only the first impact, never the pressure of a stationary grip.
+    void checkEdge(const Globe& q) {
+        if (edgeSpeed && !stillAtEdge(q))
+            edgeSpeed = 0;
+    }
+    void catchEdge(float vx) {
+        if (!edgeSpeed && fabsf(vx) >= 24) {
+            edgeSpeed = vx;
+            edgeAge = 0;
+        }
+    }
     int held = 0, rolling = 0;
     float stroke = 0;
     Vec3 handVelocity;

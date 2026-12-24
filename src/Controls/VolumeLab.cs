@@ -138,9 +138,28 @@ sealed partial class VolumeLab : Window
 
     int lastWeather = -1;
 
+    bool desktopSuspended;
+
+    internal void SuspendDesktop(bool suspend)
+    {
+        desktopSuspended = suspend;
+        sim.Suspend(suspend);
+        if (suspend)
+        {
+            tick.Stop();
+            stage.ReleaseMouseCapture();
+            practiceGrab = 0;
+            motion = MotionFrame.Level;
+            status.Text = "雪景已暫停";
+        }
+        else if (IsLoaded && WindowState != WindowState.Minimized)
+            tick.Start();
+        actions.IsEnabled = stage.IsEnabled = !suspend;
+    }
+
     void Update()
     {
-        if (WindowState == WindowState.Minimized)
+        if (desktopSuspended || WindowState == WindowState.Minimized)
             return;
         int enabled = tuning["sun"] + 2 * tuning["water"];
         if (enabled != lastWeather)
@@ -366,7 +385,15 @@ sealed partial class VolumeLab : Window
         };
         Loaded += delegate
         {
-            tick.Start();
+            if (!desktopSuspended)
+                tick.Start();
+        };
+        StateChanged += delegate
+        {
+            if (desktopSuspended || WindowState == WindowState.Minimized)
+                tick.Stop();
+            else if (IsLoaded)
+                tick.Start();
         };
         Closed += delegate
         {

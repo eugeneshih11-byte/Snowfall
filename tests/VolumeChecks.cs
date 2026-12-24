@@ -332,6 +332,18 @@ partial class VolumeLab
             if (lab.sim.Error != null || lab.sim.Last.live < 3000)
                 throw new Exception("3D inspection window");
             lab.paused = true;
+            lab.SuspendDesktop(true);
+            if (
+                lab.tick.IsEnabled
+                || lab.sim.Update(Volume3.Settings(new Tuning()), new Volume3.Ledge[0])
+            )
+                throw new Exception("desktop pause must suspend the lab");
+            lab.SuspendDesktop(false);
+            if (!lab.paused)
+                throw new Exception("lab pause state was lost");
+            Console.WriteLine(
+                "PASS suspended lab timer, rejected suspended solver work and retained local pause"
+            );
             lab.manual = true;
             lab.pitch = .7;
             lab.yaw = .39;

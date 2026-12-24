@@ -117,6 +117,7 @@ class GlobeSolver {
             q.v.y += 1420 * frame.gravity * dt;
             q.v.x += 1420 * frame.side * dt;
             if (grip) {
+                hand.checkEdge(q);
                 Vec3 dest(frame.dragX, frame.dragY, space.depth * .5f);
                 // A moving anchor needs velocity feed-forward. Interpolate
                 // across solver ticks instead of jumping to the last sample.
@@ -148,11 +149,14 @@ class GlobeSolver {
                     continue;
                 }
                 q.x.x = sign > 0 ? r : space.width - r;
-                if (speed * 1.07f > .92f * toughness(r)) {
+                if (grip && openEdge && !frame.mode) {
+                    hand.catchEdge(q.v.x);
+                    q.v.x = 0;
+                } else if (speed * 1.07f > .92f * toughness(r)) {
                     breakBall(q, Vec3(sign, 0, 0), speed);
                     continue;
                 }
-                if (speed > 0)
+                else if (speed > 0)
                     q.v.x = sign * speed * .07f;
             }
             float padding = min(r, space.depth * .48f);

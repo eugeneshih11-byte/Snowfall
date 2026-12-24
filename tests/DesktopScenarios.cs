@@ -522,6 +522,25 @@ internal static class DesktopScenarios
         )
             throw new Exception("roll picked up too much");
         Console.WriteLine("PASS recollected {0:F2} from fragments", collected.loose);
+        // A wall burst on a full bank must not lift a ball in a distant rut.
+        var bank = new SnowSurface(1600, 840);
+        for (int i = 0; i <= 320; i++)
+            bank.snow[i] = 64;
+        bank.snow[112] = 20;
+        double beforeImpact = bank.Total();
+        bank.Deposit(1450, Volume(46), 26);
+        if (bank.snow[112] != 20 || Math.Abs(bank.Total() - beforeImpact - Volume(46)) > .0001)
+            throw new Exception("nonlocal snow deposit");
+        var control = new SnowSurface(1600, 840);
+        Array.Copy(bank.snow, control.snow, 321);
+        for (int i = 0; i < 40; i++)
+        {
+            bank.Refill(.01);
+            control.Refill(.01);
+        }
+        if (Math.Abs(bank.snow[112] - control.snow[112]) > .0001)
+            throw new Exception("packed snow teleported on refill");
+        Console.WriteLine("PASS saturated wall burst stays local and preserves volume");
         var full = new SnowSurface(225, 648);
         for (int i = 0; i <= 320; i++)
             full.snow[i] = 64;
@@ -847,7 +866,7 @@ internal static class DesktopScenarios
         deskPreview.VerifySwitch();
         deskPreview.VerifyWeatherControls();
         deskPreview.VerifyTiltControls();
-        for (int page = 0; page < 7; page++)
+        for (int page = 0; page < 6; page++)
             deskPreview.Snapshot(page, "panel" + page + ".png");
         deskPreview.VerifyLinkLayout();
         deskPreview.Close();
