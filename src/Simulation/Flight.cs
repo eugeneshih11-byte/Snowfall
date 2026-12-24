@@ -2,10 +2,32 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 
+// Capture both tokens together for a physics step. A phone only overrides
+// the computer on the same edge. Zero means a solid wall.
+internal readonly struct ExitRoutes
+{
+    internal readonly int Left,
+        Right;
+
+    internal ExitRoutes(int computer, int phone)
+    {
+        Left = phone < 0 ? phone : Math.Min(computer, 0);
+        Right = phone > 0 ? phone : Math.Max(computer, 0);
+    }
+
+    internal int For(double velocity) =>
+        velocity < 0 ? Left
+        : velocity > 0 ? Right
+        : 0;
+
+    // Native gate retains -1/0/+1 for left/closed/right, plus 2 for both.
+    internal int Gate => Left != 0 ? (Right != 0 ? 2 : -1) : (Right != 0 ? 1 : 0);
+}
+
 // Solvers exchange immutable-in-transit state, independent of LAN or phone pairing.
 internal interface ISnowballTransport
 {
-    int ExitRoute { get; }
+    ExitRoutes Exits { get; }
     bool Depart(Flight shot, int route);
     bool Take(out Flight shot);
 }

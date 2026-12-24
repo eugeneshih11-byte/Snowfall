@@ -132,7 +132,9 @@ class GlobeSolver {
             if (q.x.x < r || q.x.x > space.width - r) {
                 float sign = q.x.x < r ? 1.f : -1.f;
                 float speed = -q.v.x * sign;
-                if (!frame.mode && !grip && frame.gate == -sign && speed >= 24 &&
+                // Gate 2 opens both edges. The host dispatches each exit by its velocity.
+                const bool openEdge = frame.gate == 2 || frame.gate == -sign;
+                if (!frame.mode && !grip && openEdge && speed >= 24 &&
                     material.departures.size() < 16 && q.x.y >= -6 * space.height && r >= 1 &&
                     r <= 98 && fabsf(q.omega.z) <= 2000) {
                     float fraction =

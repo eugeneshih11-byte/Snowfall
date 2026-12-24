@@ -235,7 +235,7 @@ sealed partial class WeatherDesk
             if (phone.Route == 0 || DateTime.UtcNow < phoneTrial)
                 return;
             phoneTrial = DateTime.UtcNow.AddMilliseconds(600);
-            action("trial");
+            action("phoneTrial");
             RefreshPhone(linkPaused);
         };
         phoneNote = PhoneText("", 12, "#A6CCDD");

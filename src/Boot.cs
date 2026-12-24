@@ -9,7 +9,7 @@ using System.IO;
 // The Physics2D library is an embedded, unmodified NuGet binary.
 class Boot
 {
-    internal const string DisplayVersion = "18.2.0-rc1";
+    internal const string DisplayVersion = "18.2.0-rc2";
 
     internal static void ResolveDependencies()
     {

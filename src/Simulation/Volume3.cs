@@ -381,8 +381,8 @@ sealed partial class Volume3 : IDisposable
                         if (stopped)
                             return;
                     }
-                    int route = link == null ? 0 : link.ExitRoute;
-                    samples[i].gate = Math.Sign(route);
+                    var routes = link == null ? default(ExitRoutes) : link.Exits;
+                    samples[i].gate = routes.Gate;
                     samples[i].dt *= ratio;
                     count = snow_run(
                         scene,
@@ -400,13 +400,13 @@ sealed partial class Volume3 : IDisposable
                         || float.IsNaN(stats.energy)
                     )
                         throw new InvalidOperationException("volume state");
-                    if (route != 0)
+                    if (routes.Gate != 0)
                     {
                         int sent = snow_take(scene, exits, exits.Length);
                         if (sent < 0)
                             throw new InvalidOperationException("outbound sphere");
                         for (int j = 0; j < sent; j++)
-                            if (!link.Depart(exits[j], route))
+                            if (!link.Depart(exits[j], routes.For(exits[j].vx)))
                             {
                                 var rebound = exits[j];
                                 rebound.vx *= -.07f;

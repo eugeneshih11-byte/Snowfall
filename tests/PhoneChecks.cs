@@ -186,9 +186,130 @@ internal static class PhoneChecks
         );
     }
 
+    static void VerifyRelay(int side, bool volume)
+    {
+        using (var hub = new SnowLink())
+        using (var pc = new SnowLink())
+        using (var phone = hub.Phone)
+        {
+            if (side > 0)
+                PairLocal(pc, hub);
+            else
+                PairLocal(hub, pc);
+            phone.Place(side);
+            phone.Tick(true, 1);
+            phone.StartLoopback();
+            var url = new Uri(phone.Url);
+            string token = url.Fragment.Substring(1);
+            var poll = PhonePacket(0, 0, new Flight());
+            PhoneRequest(url, poll, token);
+            var desk = LocalScreen(hub, volume, 480, 560);
+            try
+            {
+                var ball = new Flight
+                {
+                    r = 15,
+                    y = .33f,
+                    z = .5f,
+                    vx = -side * 1400,
+                    vy = -120,
+                };
+                var packet = PhonePacket(1, 0, ball);
+                PhoneRequest(url, packet, token);
+                PhoneRequest(url, packet, token);
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    if (pass == 1)
+                    {
+                        ball.vx = side * 1400;
+                        RequireLink(pc.Depart(ball, pc.Route), "return from PC");
+                    }
+                    byte[] reply = null;
+                    for (int i = 0; i < 55; i++)
+                    {
+                        pc.Pump(true);
+                        hub.Pump(true);
+                        if (volume)
+                            VolumeChecks.TestVolumeFrame(desk, -99, -99);
+                        else
+                            desk.Step(.02, -99, -99);
+                        hub.Flush();
+                        pc.Pump(true);
+                        reply = phone.Exchange(poll, token);
+                        if (pass == 0 ? pc.Received > 0 : BitConverter.ToUInt32(reply, 8) != 0)
+                            break;
+                        Thread.Sleep(2);
+                    }
+                    Flight got;
+                    if (pass == 0)
+                    {
+                        RequireLink(
+                            pc.Received == 1
+                                && phone.Received == 1
+                                && BitConverter.ToUInt32(reply, 8) == 0,
+                            "phone across desktop to PC"
+                        );
+                        RequireLink(pc.Take(out got), "PC queue");
+                    }
+                    else
+                    {
+                        var seq = BitConverter.ToUInt32(reply, 8);
+                        RequireLink(seq != 0 && hub.Received == 1, "PC across desktop to phone");
+                        using (var reader = new BinaryReader(new MemoryStream(reply, 16, 44)))
+                            got = Flight.Read(reader);
+                        phone.Exchange(PhonePacket(0, seq, new Flight()), token);
+                    }
+                    RequireLink(
+                        Math.Abs(got.r - 15) < .01
+                            && got.vx * ball.vx > 0
+                            && Math.Abs(got.vx) > 1100,
+                        "relay radius and direction"
+                    );
+                }
+                hub.Pump(true);
+                RequireLink(
+                    pc.Received == 1 && phone.Sent == 1 && hub.Sent == 1,
+                    "one receipt per leg"
+                );
+                RequireLink(hub.ComputerEdgeOpen && hub.Exits.Gate == 2, "independent edges");
+                int stale = phone.Route;
+                phone.Place(-side);
+                phone.Exchange(poll, token);
+                RequireLink(
+                    !hub.ComputerEdgeOpen
+                        && hub.Exits.For(-side) == phone.Route
+                        && hub.Exits.For(side) == 0
+                        && !hub.Depart(ball, stale),
+                    "same edge phone priority"
+                );
+                ball.vx = -side * 1400;
+                RequireLink(!hub.Depart(ball, hub.Route), "same edge prevents stale PC departure");
+                phone.Dispose();
+                RequireLink(
+                    hub.ComputerEdgeOpen
+                        && hub.Exits.For(-side) == hub.Route
+                        && hub.Exits.Gate == -side,
+                    "PC restored"
+                );
+            }
+            finally
+            {
+                desk.CloseVolume();
+            }
+            Console.WriteLine(
+                "PASS simultaneous relay phone {0} via {1} desktop to PC and back",
+                side > 0 ? "right" : "left",
+                volume ? "3D" : "2D"
+            );
+        }
+    }
+
     internal static void VerifyPhones()
     {
         VerifyPhoneRecovery();
+        foreach (int side in new[] { 1, -1 })
+        foreach (bool mode in new[] { false, true })
+            VerifyRelay(side, mode);
         foreach (int sign in new[] { 1, -1 })
         foreach (bool volume in new[] { false, true })
         {
@@ -206,21 +327,21 @@ internal static class PhoneChecks
                     "page"
                 );
                 PhoneRequest(uri, empty, "invalid", false);
-                RequireLink(!mobile.Connected && net.ExitRoute == 0, "untrusted client");
+                RequireLink(!mobile.Connected && net.Exits.Gate == 0, "untrusted client");
                 var welcome = PhoneRequest(uri, empty, token);
                 RequireLink(
                     welcome.Length == 64
                         && welcome[2] == 1
                         && welcome[3] == 1
                         && (sbyte)welcome[1] == sign
-                        && net.ExitRoute * sign > 1000000,
+                        && net.Exits.For(sign) * sign > 1000000,
                     "phone hello"
                 );
-                int route = net.ExitRoute;
+                int route = net.Exits.For(sign);
                 var field = LocalScreen(net, volume, 800, 442);
                 try
                 {
-                    field.LaunchTrial();
+                    field.LaunchTrial(route);
                     byte[] state = null;
                     for (int i = 0; i < 36; i++)
                     {
@@ -288,20 +409,20 @@ internal static class PhoneChecks
                     mobile.Tick(false, 2);
                     var pause = mobile.Exchange(empty, token);
                     RequireLink(
-                        net.ExitRoute == 0 && pause[2] == 2 && pause[3] == 0,
+                        net.Exits.Gate == 0 && pause[2] == 2 && pause[3] == 0,
                         "paused phone weather"
                     );
                     mobile.Tick(true, 0);
                     mobile.Place(-sign);
                     mobile.Exchange(empty, token);
                     RequireLink(
-                        net.ExitRoute * sign < 0 && !net.Depart(f, route),
+                        net.Exits.For(-sign) * sign < 0 && !net.Depart(f, route),
                         "mobile swap and stale throw"
                     );
                     mobile.Dispose();
                     RequireLink(
                         !mobile.Running
-                            && net.ExitRoute == 0
+                            && net.Exits.Gate == 0
                             && mobile.Exchange(empty, token) == null,
                         "session revoked"
                     );

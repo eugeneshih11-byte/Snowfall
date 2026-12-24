@@ -508,7 +508,11 @@ sealed partial class WeatherDesk
         trial.Margin = new Thickness(10, 0, 0, 0);
         trial.Click += delegate
         {
-            if (link == null || link.Route == 0 || DateTime.UtcNow < lastTrial.AddMilliseconds(650))
+            if (
+                link == null
+                || !link.ComputerEdgeOpen
+                || DateTime.UtcNow < lastTrial.AddMilliseconds(650)
+            )
                 return;
             lastTrial = DateTime.UtcNow;
             action("trial");
@@ -750,7 +754,7 @@ sealed partial class WeatherDesk
         }
         if (paired && (shownSeat != link.Seat || swapScreens.IsEnabled != link.CanReorder))
             UpdateCards();
-        bool armed = paired && link.Route != 0 && !paused && link.Phone.Route == 0;
+        bool armed = paired && link.ComputerEdgeOpen && !paused;
         linkStatus.Text =
             !running ? "●   未連線"
             : !paired ? (paused ? "●   等待配對 · 雪景暫停" : "●   等待配對")
@@ -763,7 +767,8 @@ sealed partial class WeatherDesk
             : "#94B2CC"
         );
         string numbers =
-            link != null && link.Phone.Route != 0 ? "目前優先丟到手機"
+            paired && link.Route != 0 && !link.ComputerEdgeOpen
+                ? "同側由手機接球，請將手機換到另一側"
             : running ? String.Format("已送出 {0}    已接收 {1}", link.Sent, link.Received)
             : "";
         if (running && link.Unconfirmed > 0)

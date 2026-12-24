@@ -149,10 +149,9 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
             Plane.Enter(shot);
     }
 
-    internal void LaunchTrial()
+    internal void LaunchTrial(int route)
     {
-        int route = link == null ? 0 : link.ExitRoute;
-        if (route == 0)
+        if (route == 0 || link == null || link.Exits.For(route) != route)
             return;
         Enter(
             new Flight

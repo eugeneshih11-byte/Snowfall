@@ -16,7 +16,7 @@ internal static class LinkChecks
             throw new Exception("SnowLink " + detail);
     }
 
-    static void PairLocal(SnowLink left, SnowLink right)
+    internal static void PairLocal(SnowLink left, SnowLink right)
     {
         string key = SnowLink.NewKey();
         RequireLink(SnowLink.Normalize(SnowLink.FormatKey(key)) == key, "code format");
@@ -62,7 +62,7 @@ internal static class LinkChecks
     static void LaunchAcross(Drift field, SnowLink a, SnowLink b)
     {
         int start = b.Received;
-        field.LaunchTrial();
+        field.LaunchTrial(a.Route);
         for (int i = 0; i < 35 && b.Received == start; i++)
         {
             if (field.InVolume)
@@ -752,7 +752,7 @@ internal static class LinkChecks
                     peer.Pump(true);
                     if (!sent && peer.Route > 0)
                     {
-                        screen.LaunchTrial();
+                        screen.LaunchTrial(peer.Route);
                         sent = true;
                     }
                     Flight ball;

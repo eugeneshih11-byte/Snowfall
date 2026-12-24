@@ -140,14 +140,8 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
     public string Error { get; private set; }
     public volatile int Route;
     internal readonly PhoneLink Phone = new PhoneLink();
-    public int ExitRoute
-    {
-        get
-        {
-            int route = Phone.Route;
-            return route == 0 ? Route : route;
-        }
-    }
+    public ExitRoutes Exits => new ExitRoutes(Route, Phone.Route);
+    internal bool ComputerEdgeOpen => Route != 0 && Exits.For(Route) == Route;
     internal int BoundPort
     {
         get { return ((IPEndPoint)socket.LocalEndPoint).Port; }
@@ -617,11 +611,9 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
             return false;
         if (route > 1000000 || route < -1000000)
             return Phone.Depart(f, route);
-        if (Phone.Route != 0)
-            return false;
         lock (sync)
         {
-            if (route != Route || outgoing.Count >= 16)
+            if (route != Route || Exits.For(f.vx) != route || outgoing.Count >= 16)
                 return false;
             outgoing.Enqueue(f);
             return true;

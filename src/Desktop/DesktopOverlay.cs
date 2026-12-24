@@ -321,10 +321,10 @@ class DesktopOverlay : Window
             || ((command == "暴風雪" || command == "aim") && !settings.Is("storm"))
         )
             return;
-        if (command == "trial")
+        if (command == "trial" || command == "phoneTrial")
         {
             if (!paused)
-                drift.LaunchTrial();
+                drift.LaunchTrial(command == "phoneTrial" ? network.Phone.Route : network.Route);
             return;
         }
         if (command == "lab")

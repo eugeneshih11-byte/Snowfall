@@ -118,7 +118,7 @@ internal sealed class ContactRules
             if (!(q is Fragment) && approach > Math.Abs(q.wallIn))
             {
                 q.wallIn = Math.Sign(q.body.LinearVelocity.X) * approach;
-                int route = link == null ? 0 : link.ExitRoute;
+                int route = link == null ? 0 : link.Exits.For(q.wallIn);
                 if (q != gesture.Held && route != 0 && Math.Sign(route) * q.wallIn >= 24)
                 {
                     var v = q.body.LinearVelocity;
