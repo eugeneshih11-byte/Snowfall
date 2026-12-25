@@ -95,6 +95,12 @@ static class HibernateChecks
             || !pace.Interacting(2.2, new Point(700, 100), false, d)
             || pace.Interacting(3, new Point(710, 100), false, d)
             || !pace.Interacting(4, new Point(710, 100), true, d)
+            || pace.Scattering(5, 0)
+            || !pace.Scattering(5.1, 1)
+            || !pace.Scattering(5.8, 1)
+            || pace.Scattering(6, 1)
+            || !pace.Scattering(6.1, 4)
+            || pace.Scattering(6.2, 0)
             || DesktopPacing.Budget(25) >= DesktopPacing.Budget(5)
             || DesktopPacing.InteractiveBudget(29) != .01f
             || DesktopPacing.InteractiveBudget(5) != .03f

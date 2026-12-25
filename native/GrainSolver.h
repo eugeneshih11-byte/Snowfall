@@ -264,7 +264,11 @@ class GrainSolver {
           grid(space, jobs) {}
     void advance(float dt) {
         predict(dt);
-        grid.rebuild(material.grains);
+        const bool denseSnow = frame.fast && !frame.mode && frame.sun <= 0 &&
+                               !material.totals.water && material.grains.size() >= 6000;
+        if (denseSnow && material.totals.steps % 12 == 0)
+            grid.groupByColumn(material.grains);
+        grid.rebuild(material.grains, denseSnow);
         for (int k = 0; k < frame.loops; k++)
             constraints();
         correct(dt);

@@ -7,6 +7,7 @@ class NeighborGrid {
     int nx, ny, nz;
     vector<int> grid, next;
     float h;
+    float cellSize;
 
   public:
     float h2, invh2, k0;
@@ -24,24 +25,59 @@ class NeighborGrid {
         h2 = h * h;
         invh2 = 1 / h2;
         k0 = 315.f / (64 * pi) * cube(space.waterSpacing / h);
-        nx = int(space.width / h) + 5;
-        ny = int((space.height + 160) / h) + 6;
-        nz = int(space.depth / h) + 5;
+        configure(h);
+    }
+    void configure(float size) {
+        cellSize = size;
+        nx = int(space.width / size) + 5;
+        ny = int((space.height + 160) / size) + 6;
+        nz = int(space.depth / size) + 5;
         grid.resize(size_t(nx) * ny * nz, -1);
         bands.resize((nx + 1) / 2);
     }
     int cell(Vec3 p) const {
-        int x = clamp(int(p.x / h) + 2, 1, nx - 2), y = clamp(int((p.y + 160) / h) + 2, 1, ny - 2),
-            z = clamp(int(p.z / h) + 2, 1, nz - 2);
+        int x = clamp(int(p.x / cellSize) + 2, 1, nx - 2), y = clamp(int((p.y + 160) / cellSize) + 2, 1, ny - 2),
+            z = clamp(int(p.z / cellSize) + 2, 1, nz - 2);
         return x + nx * (y + ny * z);
     }
+    // Batch neighbouring parcels in memory after large bursts. Indices
+    // are only used within a solve and get rebuilt immediately afterwards.
+    vector<Grain> ordered;
+    vector<int> offsets;
+    void groupByColumn(vector<Grain>& grains) {
+        auto column = [&](const Grain& p) {
+            return clamp(int(p.x.x / cellSize), 0, nx - 1);
+        };
+        offsets.assign(nx, 0);
+        for (const auto& p : grains)
+            ++offsets[column(p)];
+        int start = 0;
+        for (int& cursor : offsets) {
+            int count = cursor;
+            cursor = start;
+            start += count;
+        }
+        ordered.resize(grains.size());
+        for (const auto& p : grains)
+            ordered[offsets[column(p)]++] = p;
+        ordered.swap(grains);
+    }
     void releaseBuffers() {
+        decltype(ordered){}.swap(ordered);
+        decltype(offsets){}.swap(offsets);
         decltype(grid){}.swap(grid);
         decltype(next){}.swap(next);
         decltype(bands){}.swap(bands);
         pairCount = liquidCount = 0;
     }
-    void rebuild(const vector<Grain>& grains) {
+    void rebuild(const vector<Grain>& grains, bool denseSnow = false) {
+        // The dry contact kernel stops at 1.14 spacings. Retain a small
+        // margin for the second projection. Liquids always use full support.
+        const float size = denseSnow ? 1.22f * space.spacing : h;
+        if (size != cellSize) {
+            releaseBuffers();
+            configure(size);
+        }
         if (grid.empty()) {
             grid.resize(size_t(nx) * ny * nz, -1);
             bands.resize((nx + 1) / 2);
@@ -66,7 +102,7 @@ class NeighborGrid {
         }
         // Enumerate each cell pair once. Skip all empty cell pairs before
         // entering the particle loop, including the empty sky above a ledge.
-        const float dryRange = 2.04f * space.spacing * space.spacing;
+        const float dryRange = denseSnow ? sq(size) : 2.04f * space.spacing * space.spacing;
         jobs.run(int(bands.size()), grains.size() >= 2300, [&](int index) {
             auto& band = bands[index];
             for (int c : band.cells) {

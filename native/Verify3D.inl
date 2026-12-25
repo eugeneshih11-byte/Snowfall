@@ -724,7 +724,54 @@ static void capacity() {
            "low speed only for internal bounce");
     puts("PASS 3D shared ball and parcel limits, rejection, shatter reservation and recovery");
 }
+static void denseDesktop() {
+    Sim sim(1920, 1008, 36, 12);
+    Frame f = init();
+    f.fast = 1;
+    f.loops = 2;
+    f.spacing = 12;
+    f.depth = 36;
+    f.dt = .01f;
+    for (float y = 1002; y > 766; y -= 11.4f)
+        for (float x = 6; x < 1920; x += 11.4f)
+            for (float z = 6; z < 36; z += 12)
+                sim.material.add({x, y, z}, {});
+    for (int i = 0; i < 16; ++i)
+        expect(sim.material.spawn({90.f + (i % 8) * 240, 610.f - (i / 8) * 200, 18},
+                                  {0, 1150, 0}, sim.material.units(77)), "dense spawn");
+    vector<uint32_t> output(864 * 454);
+    const auto start = chrono::steady_clock::now();
+    for (int i = 0; i < 84; ++i) {
+        sim.run(f, nullptr, 0);
+        audit(sim);
+        sim.renderer.render(output.data(), 864, 454);
+    }
+    const auto elapsed = chrono::duration<double, milli>(chrono::steady_clock::now()-start);
+    expect(sim.material.totals.broken == 16 && sim.material.totals.live > 38000, "dense burst");
+    expect(count_if(output.begin(),output.end(),[](uint32_t p){return p!=0;})>30000,
+           "dry raster coverage");
+    auto original = output;
+    sim.renderer.releaseBuffers();
+    sim.particles.grid.releaseBuffers();
+    sim.renderer.render(output.data(), 864, 454);
+    expect(original == output, "dry render after buffer release");
+    sim.material.add({500, 100, 18}, {}, true);
+    f.sun = .2f;
+    sim.run(f, nullptr, 0);
+    audit(sim);
+    sim.renderer.render(output.data(), 864, 454);
+    expect(sim.renderer.hasWater(), "dry to liquid render");
+    f.noWater = 1;
+    f.sun = 0;
+    sim.run(f, nullptr, 0);
+    audit(sim);
+    sim.renderer.render(output.data(), 864, 454);
+    expect(!sim.renderer.hasWater() && sim.renderer.hasSnow(), "liquid to dry render");
+    printf("PASS dense desktop, 16 bursts, conserved mass, dry/wet switch, %.2f ms/frame\n",
+           elapsed.count()/84);
+}
 int main() {
+    denseDesktop();
     capacity();
     followHand();
     motionInput();

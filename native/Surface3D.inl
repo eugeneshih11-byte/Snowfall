@@ -225,10 +225,106 @@ class SurfaceRenderer {
         return n * (1 / len(n));
     }
 
+    // Bin projected spheres into horizontal strips. Each worker owns whole
+    // rows, including its depth buffer. There is no shared pixel append list.
+    struct Disc {
+        Vec3 center;
+        float radius, shade;
+        const Globe* ball;
+    };
+    struct DryPixel {
+        float depth, shade;
+    };
+    vector<DryPixel> dry;
+    vector<Disc> discs;
+    vector<vector<int>> strips;
+    bool dryVisible = false;
+
+    void dryDesktop(uint32_t* out) {
+        constexpr int rows = 12;
+        const int bands = (ih + rows - 1) / rows;
+        strips.resize(bands);
+        for (auto& band : strips)
+            band.clear();
+        discs.clear();
+        auto project = [&](Vec3 pos, float radius, float shade, const Globe* ball) {
+            Vec3 c = screen(pos);
+            float r = max(.7f, radius * scale);
+            if (c.y + r < 0 || c.y - r >= ih || c.x + r < 0 || c.x - r >= iw)
+                return;
+            int index = int(discs.size());
+            discs.push_back({c, r, shade, ball});
+            for (int b = max(0, int(c.y-r)/rows); b <= min(bands-1, int(c.y+r)/rows); ++b)
+                strips[b].push_back(index);
+        };
+        for (auto& q : material.balls)
+            project(q.x, q.r, .95f, &q);
+        for (auto& p : material.grains) {
+            float grain = float((p.id * 266991u) % 31) * .0011f;
+            float radius = space.spacing * (p.age < .16f || norm2(p.v) > sq(98.f) ? .49f : .865f);
+            project(p.x, radius, .94f + grain - .092f*p.T - .054f*p.pack, nullptr);
+        }
+        dryVisible = !discs.empty();
+        dry.resize(size_t(iw)*ih);
+        jobs.run(bands, discs.size() > 500, [&](int b) {
+            int first = b*rows, last = min(ih, first+rows);
+            fill(dry.begin()+first*iw, dry.begin()+last*iw, DryPixel{-1e5f,0});
+            for (int index : strips[b]) {
+                const auto& disc = discs[index];
+                const auto& c = disc.center;
+                const float r = disc.radius;
+                int bottom = min(last-1, int(c.y+r));
+                for (int y = max(first, int(c.y-r)); y <= bottom; ++y) {
+                    float py = y+.5f-c.y, rr = r*r - py*py;
+                    if (rr <= 0) continue;
+                    float dx = sqrtf(rr);
+                    int right = min(iw-1, int(c.x+dx));
+                    for (int x = max(0,int(c.x-dx)); x <= right; ++x) {
+                        auto& p = dry[y*iw+x];
+                        float px = x+.5f-c.x, zz = rr-px*px;
+                        if (zz < 0 || p.depth >= c.z+r) continue;
+                        float z = sqrtf(zz);
+                        if (c.z+z <= p.depth) continue;
+                        p = {c.z+z,disc.shade};
+                        if (disc.ball) {
+                            Vec3 n = Vec3(px,py,z)*(1/r);
+                            float u = dot(n,disc.ball->axis), v = dot(n,disc.ball->up);
+                            p.shade += .048f*sinf(9*u+5*v) + .024f*cosf(19*v+14*u);
+                        }
+                    }
+                }
+            }
+        });
+        // Read neighbouring rows only after the depth pass has joined.
+        jobs.run(bands, discs.size() > 500, [&](int b) {
+            if (strips[b].empty()) return;
+            int bottom = min(ih,(b+1)*rows);
+            for (int y=b*rows; y<bottom; ++y) {
+                int above = y ? iw : 0, below = y+1<ih ? iw : 0;
+                for (int x=0; x<iw; ++x) {
+                    int k=y*iw+x;
+                    const auto p = dry[k];
+                    if (p.depth < -1e4f) continue;
+                    auto slope = [&](int j) { return clamp(dry[j].depth-p.depth,-2.f,2.f); };
+                    float a = slope(k-(x>0))-slope(k+(x+1<iw));
+                    float d = slope(k-above)-slope(k+below);
+                    float light = sat(.48f+.63f*(.974f-.39f*a-.78f*d)/sqrtf(4+a*a+d*d));
+                    float noise = float(((x*378551u)^(y*999053u))&255)*.00015f-.019f;
+                    float value = p.shade*(.78f+.27f*light)+noise;
+                    out[k] = color(270*value-18,244*value+4,190*value+65);
+                }
+            }
+        });
+    }
+
   public:
-    bool hasSnow() const { return !covered.empty(); }
+    bool hasSnow() const { return dryVisible || !covered.empty(); }
     bool hasWater() const { return !wet.empty(); }
     void releaseBuffers() {
+        decltype(dry){}.swap(dry);
+        decltype(discs){}.swap(discs);
+        decltype(strips){}.swap(strips);
+        dryVisible = false;
         decltype(pixels){}.swap(pixels);
         decltype(filtered){}.swap(filtered);
         decltype(covered){}.swap(covered);
@@ -254,6 +350,13 @@ class SurfaceRenderer {
             scale = float(iw) / space.width;
             memset(out, 0, size_t(iw) * ih * 4);
         }
+        dryVisible = false;
+        if (frame.fast && !frame.mode && frame.sun <= 0 && !material.totals.water) {
+            if (!pixels.empty()) releaseBuffers();
+            dryDesktop(out);
+            return;
+        }
+        if (!dry.empty()) releaseBuffers();
         const Pixel clear{-1e5f, -1e5f, 0, 0, 0};
         if (pixels.size() != size_t(iw) * ih)
             pixels.assign(size_t(iw) * ih, clear);

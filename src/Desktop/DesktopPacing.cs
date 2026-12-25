@@ -7,7 +7,24 @@ internal sealed class DesktopPacing
     Point pointer;
     double until;
 
-    internal void Reset() => until = 0;
+    int previousBreaks;
+    double burstUntil;
+
+    internal void Reset()
+    {
+        until = burstUntil = 0;
+        previousBreaks = 0;
+    }
+
+    internal bool Scattering(double now, int breaks)
+    {
+        if (breaks < previousBreaks)
+            burstUntil = 0;
+        if (breaks > previousBreaks)
+            burstUntil = now + .85;
+        previousBreaks = breaks;
+        return now < burstUntil;
+    }
 
     static bool Near(Point point, SnowSurface ledge, double reach) =>
         point.Y >= ledge.y - reach && point.Y <= ledge.y + 10 && ledge.Open(point.X);
@@ -42,7 +59,8 @@ internal sealed class DesktopPacing
                 }
         if (active)
             until = now + .4;
-        return now < until;
+        bool burst = solver != null && Scattering(now, solver.Last.broken);
+        return burst || now < until;
     }
 
     // Keep the native fixed step intact. Reduce the number of steps queued
