@@ -68,7 +68,12 @@ class DesktopOverlay : Window
     double previous;
     Rect area;
     bool paused;
+    byte lastWeather;
+    readonly DesktopPacing pacing = new DesktopPacing();
     double reclaimAt = double.PositiveInfinity;
+
+    internal static bool MayExitStandby(bool pc, bool phone, double pendingSave) =>
+        !pc && !phone && double.IsPositiveInfinity(pendingSave);
 
     internal static void ReclaimIdleFrames()
     {
@@ -129,7 +134,7 @@ class DesktopOverlay : Window
         grip.MouseLeftButtonDown += delegate
         {
             Point p = Pointer();
-            var q = drift.Hit(p);
+            var q = drift?.Hit(p);
             if (q != null && grip.CaptureMouse())
             {
                 drift.Grab(q, p);
@@ -143,20 +148,20 @@ class DesktopOverlay : Window
         grip.MouseLeftButtonUp += delegate
         {
             Sample();
-            drift.Release();
+            drift?.Release();
             grip.ReleaseMouseCapture();
             grip.Hide();
         };
         grip.LostMouseCapture += delegate
         {
-            drift.Release();
+            drift?.Release();
         };
     }
 
     void Sample()
     {
         double now = watch.Elapsed.TotalSeconds;
-        if (drift.Held != null && now - stamp >= .004)
+        if (drift?.Held != null && now - stamp >= .004)
         {
             drift.Drag(Pointer(), now - stamp);
             stamp = now;
@@ -236,32 +241,27 @@ class DesktopOverlay : Window
         if (panel != null)
         {
             panel.SyncMode();
-            panel.State(drift.WeatherName, paused);
+            panel.State(drift?.WeatherName ?? "", paused);
         }
         pauseMenu.Text = paused ? "繼續飄雪" : "暫停飄雪";
         if (!play.Checked)
         {
-            drift.Release();
+            drift?.Release();
             grip.Hide();
         }
     }
 
     void Changed()
     {
-        bool switching = settings.Is("volume") != drift.InVolume;
+        bool switching = !paused && settings.Is("volume") != drift.InVolume;
         if (switching)
         {
-            drift.Release();
+            drift?.Release();
             if (grip.IsMouseCaptured)
                 grip.ReleaseMouseCapture();
             grip.Hide();
         }
-        drift.Configure();
-        if (paused)
-        {
-            drift.Hibernate(true);
-            reclaimAt = watch.Elapsed.TotalSeconds + 1;
-        }
+        drift?.Configure();
         PublishSettings();
         saveAt = watch.Elapsed.TotalSeconds + .32;
         if (panel != null)
@@ -321,7 +321,7 @@ class DesktopOverlay : Window
                 Int32Rect.Empty,
                 BitmapSizeOptions.FromEmptyOptions()
             );
-            panel.State(drift.WeatherName, paused);
+            panel.State(drift?.WeatherName ?? "", paused);
             panel.Show();
         }
         else
@@ -384,19 +384,35 @@ class DesktopOverlay : Window
         if (command == "pause")
         {
             paused = !paused;
-            lab?.SuspendDesktop(paused);
-            drift.Hibernate(paused);
-            network.Phone.Tick(!paused, drift.MobileWeather);
+            if (paused)
+            {
+                lastWeather = drift.MobileWeather;
+                lab?.Close();
+                drift.Hibernate(true);
+            }
+            else
+            {
+                OverlayRendering(RenderMode.Default);
+                ResizeArea();
+                scan = 0;
+                movingWindow = IntPtr.Zero;
+                pacing.Reset();
+            }
+            network.Phone.Tick(!paused, drift?.MobileWeather ?? lastWeather);
             network.Pump(!paused);
             timer.Interval = TimeSpan.FromMilliseconds(paused ? 100 : 16);
             PublishSettings();
             previous = watch.Elapsed.TotalSeconds;
             if (paused)
             {
-                drift.Release();
+                drift?.Release();
                 if (grip.IsMouseCaptured)
                     grip.ReleaseMouseCapture();
                 grip.Hide();
+                drift.CloseVolume();
+                Content = null;
+                drift = null;
+                SaveNow();
                 Width = Height = 1;
                 OverlayRendering(RenderMode.SoftwareOnly);
                 UpdateLayout();
@@ -406,9 +422,6 @@ class DesktopOverlay : Window
             else
             {
                 reclaimAt = double.PositiveInfinity;
-                OverlayRendering(RenderMode.Default);
-                Width = area.Width;
-                Height = area.Height + drift.OutletHeight;
                 Show();
             }
         }
@@ -426,7 +439,7 @@ class DesktopOverlay : Window
                 drift.TargetStorm();
         }
         if (panel != null)
-            panel.State(drift.WeatherName, paused);
+            panel.State(drift?.WeatherName ?? "", paused);
     }
 
     void ProtectPanel()
@@ -461,8 +474,9 @@ class DesktopOverlay : Window
     {
         if (grip.IsVisible)
             grip.Hide();
-        if (drift != null)
-            drift.CloseVolume();
+        if (paused)
+            return;
+        drift?.CloseVolume();
         area = SystemParameters.WorkArea;
         Left = area.Left;
         Top = area.Top;
@@ -471,12 +485,6 @@ class DesktopOverlay : Window
         Height = area.Height + extra;
         clipped = Rect.Empty;
         Content = drift = new Drift(Width, area.Height, settings, network) { OutletHeight = extra };
-        if (paused)
-        {
-            drift.Hibernate(true);
-            Width = Height = 1;
-            reclaimAt = watch.Elapsed.TotalSeconds + 1;
-        }
     }
 
     public DesktopOverlay(
@@ -674,7 +682,7 @@ class DesktopOverlay : Window
             taskPreview.Stop();
             timer.Stop();
             motionInput.Enable(false, 1);
-            drift.CloseVolume();
+            drift?.CloseVolume();
             network.Phone.Dispose();
             network.Dispose();
             SaveNow();
@@ -724,7 +732,7 @@ class DesktopOverlay : Window
             bool linked = network.Running || network.Phone.Running;
             if (linked)
             {
-                network.Phone.Tick(!paused, drift.MobileWeather);
+                network.Phone.Tick(!paused, drift?.MobileWeather ?? lastWeather);
                 network.Pump(!paused);
             }
             if (
@@ -742,12 +750,20 @@ class DesktopOverlay : Window
             if (paused)
             {
                 if (
-                    watch.Elapsed.TotalSeconds >= reclaimAt
-                    && drift.CanReclaim
-                    && (lab == null || lab.CanReclaim)
+                    !linked
+                    && double.IsPositiveInfinity(reclaimAt)
+                    && double.IsPositiveInfinity(saveAt)
                 )
+                    reclaimAt = watch.Elapsed.TotalSeconds + 1;
+                if (watch.Elapsed.TotalSeconds >= reclaimAt)
                 {
                     reclaimAt = double.PositiveInfinity;
+                    // Explorer can cold-start us from the shortcut without a resident host.
+                    if (MayExitStandby(network.Running, network.Phone.Running, saveAt))
+                    {
+                        Close();
+                        return;
+                    }
                     ReclaimIdleFrames();
                 }
                 // Service the tray, shortcuts and existing peers without running the render clock.
@@ -778,6 +794,18 @@ class DesktopOverlay : Window
             double now = watch.Elapsed.TotalSeconds;
             if (drift.InVolume && drift.Held != null)
                 Sample();
+            var solver = drift.VolumeView.Solver;
+            bool smooth = solver != null && solver.Reduced;
+            bool interactive =
+                smooth
+                && pacing.Interacting(
+                    now,
+                    m,
+                    drift.Held != null || movingWindow != IntPtr.Zero,
+                    drift
+                );
+            if (smooth)
+                solver.PaceBackground = !interactive;
             drift.Step(Math.Max(.001, Math.Min(.08, now - previous)), m.X, m.Y);
             previous = now;
             Aim(m);
@@ -788,7 +816,9 @@ class DesktopOverlay : Window
                 panel.SunPosition(drift.DayProgress);
             }
             var interval = TimeSpan.FromMilliseconds(
-                drift.Active || movingWindow != IntPtr.Zero ? 15 : 31
+                smooth && !interactive ? 32
+                : drift.Active || movingWindow != IntPtr.Zero ? 15
+                : 31
             );
             if (timer.Interval != interval)
                 timer.Interval = interval;

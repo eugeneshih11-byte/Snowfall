@@ -438,6 +438,7 @@ sealed partial class WeatherDesk : Window
         DockIn(side, hero, Controls.Dock.Top);
         var bottom = new Controls.StackPanel { Margin = new Thickness(16, 6, 16, 20) };
         pause.Height = 35;
+        pause.ToolTip = "暫停會清空雪景。未開啟連線服務時程式會退出，用快捷鍵或桌面捷徑重新開始。";
         pause.Click += delegate
         {
             action("pause");

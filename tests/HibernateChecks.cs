@@ -80,7 +80,28 @@ static class HibernateChecks
 
     internal static void Verify()
     {
+        if (
+            !DesktopOverlay.MayExitStandby(false, false, double.PositiveInfinity)
+            || DesktopOverlay.MayExitStandby(true, false, double.PositiveInfinity)
+            || DesktopOverlay.MayExitStandby(false, true, double.PositiveInfinity)
+            || DesktopOverlay.MayExitStandby(false, false, 1)
+        )
+            throw new Exception("standby must preserve both listeners and unsaved changes");
         var d = new Drift(1920, 1080);
+        var pace = new DesktopPacing();
+        if (
+            pace.Interacting(1, new Point(700, 100), false, d)
+            || !pace.Interacting(2, new Point(700, 1070), false, d)
+            || !pace.Interacting(2.2, new Point(700, 100), false, d)
+            || pace.Interacting(3, new Point(710, 100), false, d)
+            || !pace.Interacting(4, new Point(710, 100), true, d)
+            || DesktopPacing.Budget(25) >= DesktopPacing.Budget(5)
+            || DesktopPacing.Scale(1920, 1080) >= .8
+        )
+            throw new Exception("desktop pacing");
+        Console.WriteLine(
+            "PASS standby exit, listener protection, quiet pacing and interaction priority"
+        );
         d.Mature();
         var ball = new Snowball
         {

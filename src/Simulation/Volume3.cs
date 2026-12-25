@@ -246,6 +246,7 @@ sealed partial class Volume3 : IDisposable
     long rateStart;
     public int FrameRate { get; private set; }
     public readonly bool Reduced;
+    internal volatile bool PaceBackground;
     Sphere[] bodies = new Sphere[0];
     Stats info;
     public string Error { get; private set; }
@@ -286,8 +287,9 @@ sealed partial class Volume3 : IDisposable
         Reduced = reduced;
         w = (float)logicalWidth;
         h = (float)logicalHeight;
-        width = reduced ? (int)Math.Ceiling(pixelsX * .8) : pixelsX;
-        height = reduced ? (int)Math.Ceiling(pixelsY * .8) : pixelsY;
+        double scale = reduced ? DesktopPacing.Scale(pixelsX, pixelsY) : 1;
+        width = (int)Math.Ceiling(pixelsX * scale);
+        height = (int)Math.Ceiling(pixelsY * scale);
         Balls = new Sphere[0];
         AllocateImages();
         worker = new Thread(Run)
@@ -310,6 +312,7 @@ sealed partial class Volume3 : IDisposable
         try
         {
             Check();
+            double costMs = 0;
             var pixels = new int[width * height];
             var faces = new Sphere[128];
             var samples = new Frame[MaxStroke];
@@ -348,6 +351,7 @@ sealed partial class Volume3 : IDisposable
                     while (incoming.Count > 0)
                         arrivals[received++] = incoming.Dequeue();
                 }
+                long began = clock.ElapsedMilliseconds;
                 if (
                     scene == IntPtr.Zero
                     || f.spacing != oldSpacing
@@ -379,6 +383,15 @@ sealed partial class Volume3 : IDisposable
                 // Preserve transitions but don't spend an entire slow frame
                 // simulating a backlog of stale pointer samples.
                 float budget = f.fast != 0 && segments > 1 ? .03f : .06f;
+                bool quiet =
+                    PaceBackground
+                    && received == 0
+                    && f.grab == 0
+                    && f.shakeKey == 0
+                    && f.jolt == 0
+                    && segments == 1;
+                if (quiet)
+                    budget = DesktopPacing.Budget(costMs);
                 float elapsed = 0;
                 for (int i = 0; i < segments; i++)
                     elapsed += samples[i].dt;
@@ -457,6 +470,12 @@ sealed partial class Volume3 : IDisposable
                 var notify = OnFrame;
                 if (notify != null)
                     notify(this);
+                long spent = clock.ElapsedMilliseconds - began;
+                costMs = costMs * .7 + spent * .3;
+                // Give other desktop applications time even when a dense
+                // simulation cannot finish one fixed step in a display frame.
+                if (quiet && PaceBackground && spent >= 20)
+                    Thread.Sleep((int)Math.Min(30, spent));
             }
         }
         catch (Exception e)
