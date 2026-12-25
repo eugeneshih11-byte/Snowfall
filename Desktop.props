@@ -15,7 +15,7 @@
     <Reference Include="System.Runtime" HintPath="$(WinRT)\System.Runtime.dll" Private="false" />
     <Reference Include="System.Runtime.WindowsRuntime" HintPath="$(WinRT)\System.Runtime.WindowsRuntime.dll" Private="false" />
     <Reference Include="System.Runtime.InteropServices.WindowsRuntime" HintPath="$(WinRT)\System.Runtime.InteropServices.WindowsRuntime.dll" Private="false" />
-    <Reference Include="UIAutomationClient;UIAutomationTypes;WindowsBase;PresentationFramework;PresentationCore;System.Xaml;System.Windows.Forms;System.Drawing" />
+    <Reference Include="Microsoft.CSharp;UIAutomationClient;UIAutomationTypes;WindowsBase;PresentationFramework;PresentationCore;System.Xaml;System.Windows.Forms;System.Drawing" />
     <Reference Include="QRCoder" HintPath="$(Root)vendor\QRCoder.dll" Private="false" />
     <Reference Include="Aether.Physics2D" HintPath="$(Root)vendor\Aether.Physics2D.dll" Private="false" />
     <EmbeddedResource Include="$(Root)vendor\QRCoder.dll" LogicalName="QRCoder.dll" />

@@ -35,7 +35,17 @@ class NeighborGrid {
             z = clamp(int(p.z / h) + 2, 1, nz - 2);
         return x + nx * (y + ny * z);
     }
+    void releaseBuffers() {
+        decltype(grid){}.swap(grid);
+        decltype(next){}.swap(next);
+        decltype(bands){}.swap(bands);
+        pairCount = liquidCount = 0;
+    }
     void rebuild(const vector<Grain>& grains) {
+        if (grid.empty()) {
+            grid.resize(size_t(nx) * ny * nz, -1);
+            bands.resize((nx + 1) / 2);
+        }
         for (auto& band : bands) {
             for (int k : band.cells)
                 grid[k] = -1;

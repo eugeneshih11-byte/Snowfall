@@ -68,6 +68,19 @@ class DesktopOverlay : Window
     double previous;
     Rect area;
     bool paused;
+    double reclaimAt = double.PositiveInfinity;
+
+    internal static void ReclaimIdleFrames()
+    {
+        // One collection per sustained pause, after WPF has retired the old
+        // frame and the solver has relinquished its large pixel arrays.
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System
+            .Runtime
+            .GCLargeObjectHeapCompactionMode
+            .CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+    }
+
     readonly Window grip = new Window
     {
         Title = "Snowball",
@@ -245,7 +258,10 @@ class DesktopOverlay : Window
         }
         drift.Configure();
         if (paused)
-            drift.VolumeView.Solver?.Suspend(true);
+        {
+            drift.Hibernate(true);
+            reclaimAt = watch.Elapsed.TotalSeconds + 1;
+        }
         PublishSettings();
         saveAt = watch.Elapsed.TotalSeconds + .32;
         if (panel != null)
@@ -297,6 +313,8 @@ class DesktopOverlay : Window
             {
                 SaveNow();
                 panel = null;
+                if (paused)
+                    reclaimAt = watch.Elapsed.TotalSeconds + 1;
             };
             panel.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
                 tray.Icon.Handle,
@@ -316,6 +334,13 @@ class DesktopOverlay : Window
         }
     }
 
+    void OverlayRendering(RenderMode mode)
+    {
+        var source = PresentationSource.FromVisual(this) as HwndSource;
+        if (source?.CompositionTarget != null)
+            source.CompositionTarget.RenderMode = mode;
+    }
+
     void Command(string command)
     {
         if (
@@ -323,6 +348,11 @@ class DesktopOverlay : Window
             || ((command == "暴風雪" || command == "aim") && !settings.Is("storm"))
         )
             return;
+        if (command == "shortcut")
+        {
+            tray.Text = PauseShortcut.TrayText;
+            return;
+        }
         if (command == "trial" || command == "phoneTrial")
         {
             if (!paused)
@@ -355,7 +385,7 @@ class DesktopOverlay : Window
         {
             paused = !paused;
             lab?.SuspendDesktop(paused);
-            drift.VolumeView.Solver?.Suspend(paused);
+            drift.Hibernate(paused);
             network.Phone.Tick(!paused, drift.MobileWeather);
             network.Pump(!paused);
             timer.Interval = TimeSpan.FromMilliseconds(paused ? 100 : 16);
@@ -367,10 +397,20 @@ class DesktopOverlay : Window
                 if (grip.IsMouseCaptured)
                     grip.ReleaseMouseCapture();
                 grip.Hide();
+                Width = Height = 1;
+                OverlayRendering(RenderMode.SoftwareOnly);
+                UpdateLayout();
                 Hide();
+                reclaimAt = watch.Elapsed.TotalSeconds + 1;
             }
             else
+            {
+                reclaimAt = double.PositiveInfinity;
+                OverlayRendering(RenderMode.Default);
+                Width = area.Width;
+                Height = area.Height + drift.OutletHeight;
                 Show();
+            }
         }
         else
         {
@@ -431,10 +471,17 @@ class DesktopOverlay : Window
         Height = area.Height + extra;
         clipped = Rect.Empty;
         Content = drift = new Drift(Width, area.Height, settings, network) { OutletHeight = extra };
+        if (paused)
+        {
+            drift.Hibernate(true);
+            Width = Height = 1;
+            reclaimAt = watch.Elapsed.TotalSeconds + 1;
+        }
     }
 
     public DesktopOverlay(
         EventWaitHandle stop,
+        EventWaitHandle toggleRequest,
         EventWaitHandle open,
         bool showPanel,
         int[] restore,
@@ -620,7 +667,7 @@ class DesktopOverlay : Window
             }
         );
         tray.ContextMenuStrip = menu;
-        tray.Text = "Snowfall · Ctrl + Alt + Shift + S 開關飄雪";
+        tray.Text = PauseShortcut.TrayText;
         tray.Visible = true;
         Closed += delegate
         {
@@ -668,6 +715,8 @@ class DesktopOverlay : Window
                 Close();
                 return;
             }
+            if (toggleRequest.WaitOne(0))
+                Command("pause");
             if (open.WaitOne(0))
                 OpenDesk();
             if (connect.WaitOne(0))
@@ -692,6 +741,15 @@ class DesktopOverlay : Window
                 SaveNow();
             if (paused)
             {
+                if (
+                    watch.Elapsed.TotalSeconds >= reclaimAt
+                    && drift.CanReclaim
+                    && (lab == null || lab.CanReclaim)
+                )
+                {
+                    reclaimAt = double.PositiveInfinity;
+                    ReclaimIdleFrames();
+                }
                 // Service the tray, shortcuts and existing peers without running the render clock.
                 var idle = TimeSpan.FromMilliseconds(linked ? 100 : 300);
                 if (timer.Interval != idle)
@@ -758,6 +816,13 @@ class DesktopOverlay : Window
             )
         )
         using (
+            var toggleRequest = new EventWaitHandle(
+                false,
+                EventResetMode.AutoReset,
+                @"Local\Snowfall.Pause.3D"
+            )
+        )
+        using (
             var stop = new EventWaitHandle(
                 false,
                 EventResetMode.AutoReset,
@@ -779,7 +844,7 @@ class DesktopOverlay : Window
                 if (!first)
                 {
                     if (toggle)
-                        stop.Set();
+                        toggleRequest.Set();
                     else if (showLink)
                         connect.Set();
                     else if (showPanel)
@@ -811,7 +876,15 @@ class DesktopOverlay : Window
                         restore = values;
                 }
                 new Application().Run(
-                    new DesktopOverlay(stop, open, showPanel, restore, connect, showLink)
+                    new DesktopOverlay(
+                        stop,
+                        toggleRequest,
+                        open,
+                        showPanel,
+                        restore,
+                        connect,
+                        showLink
+                    )
                 );
             }
         }

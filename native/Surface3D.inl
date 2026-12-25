@@ -228,6 +228,14 @@ class SurfaceRenderer {
   public:
     bool hasSnow() const { return !covered.empty(); }
     bool hasWater() const { return !wet.empty(); }
+    void releaseBuffers() {
+        decltype(pixels){}.swap(pixels);
+        decltype(filtered){}.swap(filtered);
+        decltype(covered){}.swap(covered);
+        decltype(wet){}.swap(wet);
+        decltype(backdrop){}.swap(backdrop);
+        backdropWidth = 0;
+    }
     void render(uint32_t* out, int width, int height) {
         iw = width;
         ih = height;

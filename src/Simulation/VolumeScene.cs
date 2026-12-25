@@ -330,7 +330,8 @@ internal sealed class VolumeScene : ISnowballPointer
 
     internal void Draw(DrawingContext context)
     {
-        context.DrawImage(fluid.Image, new Rect(0, 0, w, h));
+        if (fluid.Image != null)
+            context.DrawImage(fluid.Image, new Rect(0, 0, w, h));
     }
 
     internal void DrawOutlets(DrawingContext context, double outletHeight)

@@ -1,11 +1,11 @@
-﻿Snowfall v18.2.0-rc3 測試版 | Windows x64
+﻿Snowfall v18.2.0-rc4 測試版 | Windows x64
 
 滾出第一顆雪球
 
 1. 完整解壓縮，再執行 Snowfall.exe。請把兩個 DLL 和授權文件留在同一個資料夾。更新時先結束舊版，再解壓縮至新資料夾。
 2. 收起控制中心，在桌面底部或一般視窗的積雪上左右滑動。按住雪球往上提，快速甩動時放開左鍵。抓著標題列左右搖，可以甩落積雪。
 3. 雙擊通知區雪花可開啟控制中心。右鍵選「結束飄雪」或執行 Stop-Snowfall.cmd 才會退出程式。
-4. 執行 Add-Shortcuts.cmd 可建立捷徑，之後可用 Ctrl + Alt + Shift + S 開關雪景。
+4. 執行 Add-Shortcuts.cmd 可建立捷徑，預設 Ctrl + Alt + Shift + S。按控制中心左下方的快捷鍵可修改。
 
 手機體感互丟另需 Microsoft Visual C++ v14 Redistributable x64。請完整解壓縮並保留 datachannel.dll。缺少相依元件時可在電腦安裝或修復 https://aka.ms/vc14/vc_redist.x64.exe ，再重啟 Snowfall。一般觸控互丟仍可使用。
 

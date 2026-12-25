@@ -146,6 +146,9 @@ sealed partial class Volume3 : IDisposable
     );
 
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern void snow_hibernate(IntPtr p);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
     static extern int snow_pixels(IntPtr p, [Out] int[] pixels, int width, int height);
 
     static void VerifyLayout(Type type, string nativeName)
@@ -230,6 +233,7 @@ sealed partial class Volume3 : IDisposable
     const int MaxStroke = 5;
     readonly List<Frame> motion = new List<Frame>(MaxStroke - 1);
     bool suspended;
+    internal volatile bool BuffersReleased;
     bool stopped,
         waiting,
         ready;
@@ -285,9 +289,7 @@ sealed partial class Volume3 : IDisposable
         width = reduced ? (int)Math.Ceiling(pixelsX * .8) : pixelsX;
         height = reduced ? (int)Math.Ceiling(pixelsY * .8) : pixelsY;
         Balls = new Sphere[0];
-        Image = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
-        buffer = new int[width * height];
-        display = new int[width * height];
+        AllocateImages();
         worker = new Thread(Run)
         {
             IsBackground = true,
@@ -326,7 +328,15 @@ sealed partial class Volume3 : IDisposable
                 {
                     if (stopped)
                         break;
-                    if (!waiting || suspended)
+                    if (suspended)
+                    {
+                        pixels = null;
+                        if (scene != IntPtr.Zero)
+                            snow_hibernate(scene);
+                        BuffersReleased = true;
+                        continue;
+                    }
+                    if (!waiting)
                         continue;
                     f = input;
                     strips = pending;
@@ -425,6 +435,8 @@ sealed partial class Volume3 : IDisposable
                     if (suspended)
                         continue;
                 }
+                if (pixels == null)
+                    pixels = new int[width * height];
                 if (snow_pixels(scene, pixels, width, height) != 1)
                     throw new InvalidOperationException("volume image");
                 var snapshot = count == 0 ? EmptyBodies : new Sphere[count];
@@ -433,6 +445,8 @@ sealed partial class Volume3 : IDisposable
                 {
                     if (stopped)
                         break;
+                    if (suspended)
+                        continue;
                     var swap = buffer;
                     buffer = pixels;
                     pixels = swap;
@@ -472,15 +486,32 @@ sealed partial class Volume3 : IDisposable
         }
     }
 
+    void AllocateImages()
+    {
+        Image = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+        buffer = new int[width * height];
+        display = new int[width * height];
+    }
+
     internal void Suspend(bool value)
     {
         lock (sync)
         {
+            if (stopped || suspended == value)
+                return;
             suspended = value;
+            BuffersReleased = false;
             if (value)
             {
-                waiting = false;
+                waiting = ready = false;
                 motion.Clear();
+                Image = null;
+                buffer = display = null;
+                signal.Set();
+            }
+            else
+            {
+                AllocateImages();
             }
         }
     }

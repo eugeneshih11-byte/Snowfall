@@ -443,10 +443,7 @@ sealed partial class WeatherDesk : Window
             action("pause");
         };
         bottom.Children.Add(pause);
-        var hot = Text("開關  Ctrl + Alt + Shift + S", 12, "#8FA8C0", false);
-        hot.Margin = new Thickness(0, 11, 0, 0);
-        hot.HorizontalAlignment = HorizontalAlignment.Center;
-        bottom.Children.Add(hot);
+        bottom.Children.Add(ShortcutButton());
         DockIn(side, bottom, Controls.Dock.Bottom);
         for (int i = 0; i < nav.Length; i++)
         {

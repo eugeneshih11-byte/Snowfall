@@ -138,12 +138,15 @@ sealed partial class VolumeLab : Window
 
     int lastWeather = -1;
 
+    internal bool CanReclaim => sim.BuffersReleased || sim.Error != null;
     bool desktopSuspended;
 
     internal void SuspendDesktop(bool suspend)
     {
         desktopSuspended = suspend;
         sim.Suspend(suspend);
+        stage.Source = sim.Image;
+        dirty = true;
         if (suspend)
         {
             tick.Stop();

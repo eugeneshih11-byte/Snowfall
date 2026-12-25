@@ -33,7 +33,9 @@ static class TestProgram
         }
         try
         {
-            if (args.Length == 1 && args[0] == "--edges")
+            if (args.Length == 1 && args[0] == "--sleep")
+                HibernateChecks.Measure();
+            else if (args.Length == 1 && args[0] == "--edges")
                 LinkChecks.VerifyFastEdges();
             else if (args.Length == 2 && args[0] == "--motion-error")
                 PhoneChecks.VerifyMotionFailure(args[1]);

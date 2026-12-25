@@ -192,5 +192,25 @@ internal sealed class Drift : FrameworkElement, ISurfaceMotion
         InvalidateVisual();
     }
 
-    protected override void OnRender(DrawingContext g) => Renderer.Draw(g, PanelMask, VolumeView);
+    internal bool CanReclaim =>
+        VolumeView.Solver == null
+        || VolumeView.Solver.BuffersReleased
+        || VolumeView.Solver.Error != null;
+    bool sleeping;
+
+    internal void Hibernate(bool value)
+    {
+        sleeping = value;
+        VolumeView.Solver?.Suspend(value);
+        InvalidateVisual();
+        // Replace WPF's retained drawing while the overlay is still visible.
+        if (value)
+            UpdateLayout();
+    }
+
+    protected override void OnRender(DrawingContext g)
+    {
+        if (!sleeping)
+            Renderer.Draw(g, PanelMask, VolumeView);
+    }
 }

@@ -87,6 +87,9 @@ class TaskPreview
                 if (!enabled.IsSet)
                 {
                     Reset();
+                    data = null;
+                    buttons.Clear();
+                    updated = -10000;
                     enabled.Wait();
                     if (closed)
                         break;

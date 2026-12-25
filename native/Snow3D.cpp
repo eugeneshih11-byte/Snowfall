@@ -80,6 +80,11 @@ API void* snow_create(float w, float h, float dep, float space) {
         return nullptr;
     }
 }
+// Only the owning worker calls this, between frames. Physics state stays alive.
+API void snow_hibernate(Sim* sim) {
+    sim->renderer.releaseBuffers();
+    sim->particles.grid.releaseBuffers();
+}
 API void snow_destroy(Sim* sim) {
     delete sim;
 }

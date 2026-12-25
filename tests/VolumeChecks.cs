@@ -338,7 +338,23 @@ partial class VolumeLab
                 || lab.sim.Update(Volume3.Settings(new Tuning()), new Volume3.Ledge[0])
             )
                 throw new Exception("desktop pause must suspend the lab");
+            if (
+                !SpinWait.SpinUntil(() => lab.CanReclaim, 4000)
+                || lab.sim.Image != null
+                || lab.stage.Source != null
+                || lab.sim.Error != null
+            )
+                throw new Exception("sleeping lab retained pixel buffers");
+            var live = lab.sim.Last.live;
             lab.SuspendDesktop(false);
+            lab.Update();
+            if (
+                !SpinWait.SpinUntil(() => lab.sim.Receive(), 4000)
+                || lab.sim.Last.live != live
+                || lab.stage.Source != lab.sim.Image
+                || lab.sim.Image == null
+            )
+                throw new Exception("lab lost material or image after resume");
             if (!lab.paused)
                 throw new Exception("lab pause state was lost");
             Console.WriteLine(

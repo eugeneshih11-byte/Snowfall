@@ -187,6 +187,7 @@ internal static class DesktopScenarios
 
     public static void Test()
     {
+        HibernateChecks.Measure();
         Preview();
         Console.WriteLine("Solver {0}, 180 Hz", typeof(Dynamics.World).Assembly.GetName().FullName);
         var sim = new Drift(1280, 672) { Sky = { Automatic = false } };
