@@ -151,6 +151,15 @@ sealed partial class Volume3 : IDisposable
     [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
     static extern int snow_pixels(IntPtr p, [Out] int[] pixels, int width, int height);
 
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_backend(IntPtr p);
+
+    [DllImport(lib, CallingConvention = CallingConvention.Cdecl)]
+    static extern int snow_graphics_error(IntPtr p);
+
+    internal volatile int GraphicsBackend;
+    internal volatile int GraphicsError;
+
     static void VerifyLayout(Type type, string nativeName)
     {
         if (snow_field(nativeName, "", 0) != Marshal.SizeOf(type))
@@ -337,7 +346,11 @@ sealed partial class Volume3 : IDisposable
                     {
                         pixels = null;
                         if (scene != IntPtr.Zero)
+                        {
                             snow_hibernate(scene);
+                            GraphicsBackend = 0;
+                            GraphicsError = 0;
+                        }
                         BuffersReleased = true;
                         continue;
                     }
@@ -456,6 +469,11 @@ sealed partial class Volume3 : IDisposable
                     pixels = new int[width * height];
                 if (snow_pixels(scene, pixels, width, height) != 1)
                     throw new InvalidOperationException("volume image");
+                GraphicsBackend = snow_backend(scene);
+                if (GraphicsBackend == -1)
+                    GraphicsError = snow_graphics_error(scene);
+                else
+                    GraphicsError = 0;
                 var snapshot = count == 0 ? EmptyBodies : new Sphere[count];
                 Array.Copy(faces, snapshot, count);
                 lock (sync)

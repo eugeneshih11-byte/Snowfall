@@ -119,14 +119,22 @@ internal sealed class VolumeScene : ISnowballPointer
                     ? UiLanguage.Text("3D 模組載入失敗，使用二維模式")
                     : UiLanguage.Text("二維模式");
             var s = fluid.Last;
+            string fallback =
+                fluid.GraphicsBackend == -1
+                    ? " (0x" + fluid.GraphicsError.ToString("X8") + ")"
+                    : "";
             return string.Format(
-                UiLanguage.Text("{0}   {1} FPS   雪 {2:N0}   水 {3:N0}   球 {4}"),
-                fluid.Reduced ? UiLanguage.Text("流暢") : UiLanguage.Text("自訂"),
-                fluid.FrameRate,
-                s.snow,
-                s.water,
-                s.balls
-            );
+                    UiLanguage.Text("{0}   {1} FPS   雪 {2:N0}   水 {3:N0}   球 {4}"),
+                    (
+                        fluid.GraphicsBackend == 1 ? "GPU "
+                        : fluid.GraphicsBackend == -1 ? "CPU "
+                        : ""
+                    ) + (fluid.Reduced ? UiLanguage.Text("流暢") : UiLanguage.Text("自訂")),
+                    fluid.FrameRate,
+                    s.snow,
+                    s.water,
+                    s.balls
+                ) + fallback;
         }
     }
     bool volumeError;

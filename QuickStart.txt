@@ -1,4 +1,4 @@
-﻿Snowfall v18.2.0-rc9 測試版 | Windows x64
+﻿Snowfall v18.2.0-rc10 測試版 | Windows x64
 
 Click English in the title bar to switch languages. 按標題列的「繁中」可切回中文。
 

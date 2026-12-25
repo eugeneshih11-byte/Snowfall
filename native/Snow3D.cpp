@@ -1,5 +1,7 @@
 // Snowfall desktop and lab assembly. Components own their own buffers;
 // the scene owns the fixed clock, frame order and one worker pool.
+#include "DesktopGpu.h"
+#include <memory>
 #include "BridgeLayout.h"
 #include "LedgeField.h"
 #include "GlobeSolver.h"
@@ -32,6 +34,39 @@ class Sim {
     GlobeSolver globes{space, material, frame, supports.ledges, hand};
     GrainSolver particles{space, material, supports.ledges, frame, seconds, jobs};
     SurfaceRenderer renderer{space, material, frame, seconds, jobs};
+
+    // One attempt per scene. After driver loss draw the same frame on CPU;
+    // do not retry every tick or touch the integrated physics state.
+    unique_ptr<DesktopGpu> gpu;
+    HRESULT graphicsError = S_OK;
+    int backend = 0;
+
+    void releaseGraphics() {
+        gpu.reset();
+        backend = 0;
+        graphicsError = S_OK;
+        renderer.releaseBuffers();
+    }
+    void present(uint32_t* out, int width, int height) {
+        if (!frame.mode && SUCCEEDED(graphicsError)) {
+            try {
+                if (!gpu || !gpu->matches(width, height)) {
+                    gpu.reset();
+                    gpu = make_unique<DesktopGpu>(width, height);
+                }
+                gpu->render(space, frame, material, out);
+                backend = 1;
+                return;
+            } catch (HRESULT error) {
+                graphicsError = error;
+            } catch (const bad_alloc&) {
+                graphicsError = E_OUTOFMEMORY;
+            }
+            gpu.reset();
+        }
+        backend = frame.mode ? 2 : -1;
+        renderer.render(out, width, height);
+    }
 
     Sim(float width, float height, float depth, float spacing)
         : space(width, height, depth, spacing) {}
@@ -82,7 +117,7 @@ API void* snow_create(float w, float h, float dep, float space) {
 }
 // Only the owning worker calls this, between frames. Physics state stays alive.
 API void snow_hibernate(Sim* sim) {
-    sim->renderer.releaseBuffers();
+    sim->releaseGraphics();
     sim->particles.grid.releaseBuffers();
 }
 API void snow_destroy(Sim* sim) {
@@ -136,11 +171,18 @@ API int snow_pixels(Sim* sim, uint32_t* out, int width, int height) {
     try {
         if (!sim || !out || width <= 0 || height <= 0)
             return 0;
-        sim->renderer.render(out, width, height);
+        sim->present(out, width, height);
         return 1;
     } catch (...) {
         return 0;
     }
+}
+// 1 = hardware, -1 = CPU fallback, 2 = CPU inspection scene, 0 = not drawn.
+API int snow_backend(Sim* sim) {
+    return sim ? sim->backend : 0;
+}
+API int snow_graphics_error(Sim* sim) {
+    return sim ? sim->graphicsError : E_POINTER;
 }
 API int snow_field(const char* record, const char* member, int kind) {
     return bridgeOffset(record, member, kind);

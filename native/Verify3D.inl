@@ -770,7 +770,11 @@ static void denseDesktop() {
     printf("PASS dense desktop, 16 bursts, conserved mass, dry/wet switch, %.2f ms/frame\n",
            elapsed.count()/84);
 }
-int main() {
+#include "VerifyGpu.inl"
+int main(int argc, char** argv) {
+    bool benchmark = argc == 2 && !strcmp(argv[1], "--gpu");
+    compareDesktopGraphics(benchmark);
+    if (benchmark) return 0;
     denseDesktop();
     capacity();
     followHand();

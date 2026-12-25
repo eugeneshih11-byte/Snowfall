@@ -4,6 +4,17 @@
 
 [快速開始](../README.md) · [玩法與連線](Playing.md) · [Windows CI](../.github/workflows/windows.yml)
 
+## Direct3D 11 繪圖與比較測試
+
+Windows SDK 的 x64 fxc.exe 在建置時編譯 native/Desktop.hlsl，輸出到 native/obj 並嵌入 SnowVolume.dll。使用者不需另裝著色器編譯器。DesktopGpu.h 使用硬體裝置和單一模擬執行緒。每幀上傳球與雪水資料，深度和表面處理留在 GPU，最後透過 staging texture 讀回預乘透明度的 BGRA 圖片交給 WPF。讀回有同步成本。
+
+執行 ./Build.ps1 -NativeTest -Test，再執行 ./native/Verify3D.exe --gpu。後者要求真的硬體裝置，對同一場景交替計時，每組 40 次，包含上傳和讀回。一般原生測試在無硬體的 runner 只驗證自動備援，不能當作硬體測試。裝置失效路徑使用注入的 HRESULT 測試。
+
+在 x64 Developer PowerShell 中分別建置 RC9 與本版。只載入自己建置、信任的 DLL。以下比較 1920 × 1008 桌面、914 × 480 輸出的固定步長測試，逐步核對統計量和全部可見球的狀態。耗時包含原生求解與繪圖，不含 WPF 合成和無線網路。
+
+    cl.exe /nologo /EHsc /std:c++17 /O2 /MT /Fe:validation/CompareGpu.exe /Fo:validation/CompareGpu.obj tests/CompareGpu.cpp
+    ./validation/CompareGpu.exe (Resolve-Path ../rc9/dist/SnowVolume.dll).Path (Resolve-Path ./dist/SnowVolume.dll).Path
+
 ## 建置與測試
 
 使用 Windows x64、.NET Framework 4.8、.NET 8 SDK、Visual Studio 2022 Build Tools 的 C++ 桌面工具和 Windows 10 或 11 SDK。第一次執行時需能從 NuGet 取得 .NET Framework 參考組件與格式化工具。請在儲存庫根目錄使用 PowerShell。
