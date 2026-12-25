@@ -31,12 +31,12 @@ sealed partial class WeatherDesk
         scroller.ScrollToTop();
         linkStatus.Visibility = view == DeviceView.Code ? Visibility.Visible : Visibility.Collapsed;
         heading.Text =
-            view == DeviceView.Code ? "配對碼連線"
-            : view == DeviceView.Scan ? "掃碼連線"
-            : "裝置連線";
+            view == DeviceView.Code ? UiLanguage.Text("配對碼連線")
+            : view == DeviceView.Scan ? UiLanguage.Text("掃碼連線")
+            : UiLanguage.Text("裝置連線");
         if (view != DeviceView.Overview)
         {
-            var back = Button("←  所有裝置");
+            var back = Button(UiLanguage.Text("←  所有裝置"));
             back.HorizontalAlignment = HorizontalAlignment.Left;
             back.Margin = new Thickness(0, 10, 0, 0);
             back.Click += delegate
@@ -54,19 +54,29 @@ sealed partial class WeatherDesk
                 ShowPhone();
                 return;
             }
-            var choose = Text("選擇連線方式", 17, "#F1F7FF", true);
+            var choose = Text(UiLanguage.Text("選擇連線方式"), 17, "#F1F7FF", true);
             choose.Margin = new Thickness(0, 23, 0, 14);
             rows.Children.Add(choose);
             rows.Children.Add(
-                Method("掃描 QR 碼", "用手機相機掃碼，透過瀏覽器連線", 6, DeviceView.Scan)
+                Method(
+                    UiLanguage.Text("掃描 QR 碼"),
+                    UiLanguage.Text("用手機相機掃碼，透過瀏覽器連線"),
+                    6,
+                    DeviceView.Scan
+                )
             );
             rows.Children.Add(
-                Method("使用配對碼", "兩台 Windows 電腦建立或加入配對", 5, DeviceView.Code)
+                Method(
+                    UiLanguage.Text("使用配對碼"),
+                    UiLanguage.Text("兩台 Windows 電腦建立或加入配對"),
+                    5,
+                    DeviceView.Code
+                )
             );
             return;
         }
         var bar = new Controls.DockPanel { Margin = new Thickness(0, 16, 0, 14) };
-        addDevice = Button("＋  新增裝置");
+        addDevice = Button(UiLanguage.Text("＋  新增裝置"));
         addDevice.Background = Ink("#71E1D8");
         addDevice.Foreground = Ink("#0C2732");
         addDevice.Click += delegate
@@ -74,14 +84,14 @@ sealed partial class WeatherDesk
             OpenDevices(DeviceView.Add);
         };
         DockIn(bar, addDevice, Controls.Dock.Right);
-        bar.Children.Add(Text("雪球傳送方向", 15, "#DBEEFA", true));
+        bar.Children.Add(Text(UiLanguage.Text("雪球傳送方向"), 15, "#DBEEFA", true));
         rows.Children.Add(bar);
         var layout = new Controls.Primitives.UniformGrid { Columns = 3, Rows = 1 };
-        layout.Children.Add(Endpoint("←  左側", false, out leftDevice));
+        layout.Children.Add(Endpoint(UiLanguage.Text("←  左側"), false, out leftDevice));
         Controls.TextBlock center;
-        layout.Children.Add(Endpoint("本機", true, out center));
-        center.Text = "你的桌面";
-        layout.Children.Add(Endpoint("右側  →", false, out rightDevice));
+        layout.Children.Add(Endpoint(UiLanguage.Text("本機"), true, out center));
+        center.Text = UiLanguage.Text("你的桌面");
+        layout.Children.Add(Endpoint(UiLanguage.Text("右側  →"), false, out rightDevice));
         rows.Children.Add(layout);
         deviceHint = PhoneText("", 13, "#ADC7DB");
         deviceHint.Margin = new Thickness(0, 13, 0, 19);
@@ -182,46 +192,48 @@ sealed partial class WeatherDesk
         leftDevice.Text = EdgeLabel(-1, a, b);
         rightDevice.Text = EdgeLabel(1, a, b);
         deviceHint.Text =
-            linkPaused ? "雪景已暫停。繼續雪景後即可互丟。"
-            : a != 0 && a == b ? "兩台裝置在同一側，手機優先接球。選取下方裝置可交換位置。"
-            : a != 0 && b != 0 ? "兩側都已連線。雪球能穿過本機，飛到另一側的裝置。"
-            : a != 0 || b != 0 ? "朝已連線的方向丟出雪球。選取下方裝置可調整方向或試丟。"
-            : pc || mobile ? "選取下方裝置繼續配對。"
-            : "按「新增裝置」，和同一個區域網路上的裝置互丟雪球。";
+            linkPaused ? UiLanguage.Text("雪景已暫停。繼續雪景後即可互丟。")
+            : a != 0 && a == b
+                ? UiLanguage.Text("兩台裝置在同一側，手機優先接球。選取下方裝置可交換位置。")
+            : a != 0 && b != 0 ? UiLanguage.Text("兩側都已連線。雪球能穿過本機，飛到另一側的裝置。")
+            : a != 0 || b != 0
+                ? UiLanguage.Text("朝已連線的方向丟出雪球。選取下方裝置可調整方向或試丟。")
+            : pc || mobile ? UiLanguage.Text("選取下方裝置繼續配對。")
+            : UiLanguage.Text("按「新增裝置」，和同一個區域網路上的裝置互丟雪球。");
         codeDevice.Visibility = pc ? Visibility.Visible : Visibility.Collapsed;
         scanDevice.Visibility = mobile ? Visibility.Visible : Visibility.Collapsed;
         if (pc)
             MethodCaption(
                 codeDevice,
-                "電腦",
+                UiLanguage.Text("電腦"),
                 !paired
-                    ? "等待配對"
+                    ? UiLanguage.Text("等待配對")
                     : (
-                        link.Route == 0 ? "暫停傳送"
-                        : a == b ? "同側由手機接球"
-                        : a < 0 ? "左側"
-                        : "右側"
+                        link.Route == 0 ? UiLanguage.Text("暫停傳送")
+                        : a == b ? UiLanguage.Text("同側由手機接球")
+                        : a < 0 ? UiLanguage.Text("左側")
+                        : UiLanguage.Text("右側")
                     )
-                        + "   ·   已送出 "
+                        + UiLanguage.Text("   ·   已送出 ")
                         + link.Sent
-                        + "   已接收 "
+                        + UiLanguage.Text("   已接收 ")
                         + link.Received,
                 5
             );
         if (mobile)
             MethodCaption(
                 scanDevice,
-                "手機",
+                UiLanguage.Text("手機"),
                 !connected
-                    ? "等待掃碼"
+                    ? UiLanguage.Text("等待掃碼")
                     : (
-                        Phone.Route == 0 ? "暫停傳送"
-                        : b < 0 ? "左側"
-                        : "右側"
+                        Phone.Route == 0 ? UiLanguage.Text("暫停傳送")
+                        : b < 0 ? UiLanguage.Text("左側")
+                        : UiLanguage.Text("右側")
                     )
-                        + "   ·   已送出 "
+                        + UiLanguage.Text("   ·   已送出 ")
                         + Phone.Sent
-                        + "   已接收 "
+                        + UiLanguage.Text("   已接收 ")
                         + Phone.Received,
                 6
             );
@@ -230,9 +242,9 @@ sealed partial class WeatherDesk
     string EdgeLabel(int side, int pc, int mobile)
     {
         if (mobile == side)
-            return Phone.Route == 0 ? "手機 · 暫停" : "手機";
+            return Phone.Route == 0 ? UiLanguage.Text("手機 · 暫停") : UiLanguage.Text("手機");
         if (pc == side)
-            return link.Route == 0 ? "電腦 · 暫停" : "電腦";
-        return "尚未連線";
+            return link.Route == 0 ? UiLanguage.Text("電腦 · 暫停") : UiLanguage.Text("電腦");
+        return UiLanguage.Text("尚未連線");
     }
 }

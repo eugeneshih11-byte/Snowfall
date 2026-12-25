@@ -121,7 +121,7 @@ internal sealed partial class PhoneLink : IDisposable
             if (now - Math.Max(opened, seen) > 600000)
             {
                 Dispose();
-                Message = "閒置超過 10 分鐘，請重新開啟連線。";
+                Message = UiLanguage.Text("閒置超過 10 分鐘，請重新開啟連線。");
             }
         }
     }
@@ -237,7 +237,7 @@ internal sealed partial class PhoneLink : IDisposable
     public void Start(LinkAddress address)
     {
         if (address == null || !SnowLink.LocalNetwork(address.IP))
-            throw new ArgumentException("請選擇藍牙個人區域網路或本機區網。");
+            throw new ArgumentException(UiLanguage.Text("請選擇藍牙個人區域網路或本機區網。"));
         Listen(address, Port, address.Matches);
     }
 
@@ -301,7 +301,7 @@ internal sealed partial class PhoneLink : IDisposable
             if (server == listener)
             {
                 Dispose();
-                Message = "網路已中斷，請重新選擇本機網路。";
+                Message = UiLanguage.Text("網路已中斷，請重新選擇本機網路。");
             }
     }
 

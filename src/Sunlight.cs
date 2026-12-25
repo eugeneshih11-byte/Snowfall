@@ -223,8 +223,12 @@ sealed partial class WeatherDesk
             entry.Value.IsChecked = model.Is(entry.Key);
         EnabledStyle(stormNow, storm);
         EnabledStyle(sunNow, sun);
-        stormNow.ToolTip = storm ? "立即刮起暴風雪" : "先開啟暴風雪開關";
-        sunNow.ToolTip = sun ? "從日出開始放晴" : "先開啟太陽開關";
+        stormNow.ToolTip = storm
+            ? UiLanguage.Text("立即刮起暴風雪")
+            : UiLanguage.Text("先開啟暴風雪開關");
+        sunNow.ToolTip = sun
+            ? UiLanguage.Text("從日出開始放晴")
+            : UiLanguage.Text("先開啟太陽開關");
         trajectory.Opacity = sun ? 1 : .42;
         foreach (var control in weatherRows)
         {
@@ -284,8 +288,8 @@ sealed partial class WeatherDesk
             Margin = new Thickness(0, 2, 3, 9);
             NameControl(
                 this,
-                "日照路徑預覽",
-                "位置以螢幕左緣為起點。調整日出與日落位置可改變方向。"
+                UiLanguage.Text("日照路徑預覽"),
+                UiLanguage.Text("位置以螢幕左緣為起點。調整日出與日落位置可改變方向。")
             );
         }
 
@@ -377,16 +381,16 @@ sealed partial class WeatherDesk
                 g.DrawEllipse(horizon, new Pen(Ink("#352C33"), 1), new Point(x, baseY), 3.6, 3.6);
             if (Math.Abs(x0 - x1) > 95)
             {
-                Label(g, "日出", x0, baseY + 6, horizon);
-                Label(g, "正午", fixedPoint.X, baseY + 6, pale);
-                Label(g, "日落", x1, baseY + 6, horizon);
+                Label(g, UiLanguage.Text("日出"), x0, baseY + 6, horizon);
+                Label(g, UiLanguage.Text("正午"), fixedPoint.X, baseY + 6, pale);
+                Label(g, UiLanguage.Text("日落"), x1, baseY + 6, horizon);
             }
             else
                 Label(
                     g,
-                    delta == 0 ? "垂直升降"
-                        : delta > 0 ? "日出  →  日落"
-                        : "日落  ←  日出",
+                    delta == 0 ? UiLanguage.Text("垂直升降")
+                        : delta > 0 ? UiLanguage.Text("日出  →  日落")
+                        : UiLanguage.Text("日落  ←  日出"),
                     Math.Max(58, Math.Min(width - 58, fixedPoint.X)),
                     baseY + 6,
                     pale

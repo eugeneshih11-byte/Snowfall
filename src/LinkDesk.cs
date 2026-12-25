@@ -19,7 +19,7 @@ internal sealed class ScreenOrder
 
     internal static ScreenOrder Parse(string json, string host)
     {
-        var fallback = new ScreenOrder { Here = host, There = "另一台電腦" };
+        var fallback = new ScreenOrder { Here = host, There = UiLanguage.Text("另一台電腦") };
         if (String.IsNullOrEmpty(json) || json.Length > 131072)
             return fallback;
         var matrix = Regex.Match(json, "\"MachineMatrixString\"\\s*:\\s*\\[([^\\]]{1,512})\\]");
@@ -95,7 +95,12 @@ sealed partial class WeatherDesk
     readonly Controls.TextBlock lastShot = Text("", 13, "#85E7D9", true);
     Controls.Border shotCard;
     Controls.DockPanel peerRow;
-    readonly Controls.TextBlock linkStatus = Text("●   未連線", 13, "#A1B9D1", true);
+    readonly Controls.TextBlock linkStatus = Text(
+        UiLanguage.Text("●   未連線"),
+        13,
+        "#A1B9D1",
+        true
+    );
     Controls.StackPanel linkPanel;
     LinkAddress local;
     int role = 1,
@@ -111,8 +116,8 @@ sealed partial class WeatherDesk
         editingPeer,
         extractedAddress,
         manualNetwork;
-    const string RightInstructions =
-        "右機選「本機在右邊」，貼上左機的完整配對碼，再按「加入配對」。";
+    static string RightInstructions =>
+        UiLanguage.Text("右機選「本機在右邊」，貼上左機的完整配對碼，再按「加入配對」。");
     DateTime lastTrial = DateTime.MinValue;
 
     static void DeviceCaption(Controls.Button b, string label, string subtitle)
@@ -130,7 +135,7 @@ sealed partial class WeatherDesk
 
     Controls.Button DeviceCard(int seat)
     {
-        var b = Button(seat == 1 ? "本機在左邊" : "本機在右邊");
+        var b = Button(seat == 1 ? UiLanguage.Text("本機在左邊") : UiLanguage.Text("本機在右邊"));
         b.Height = 62;
         b.HorizontalContentAlignment = HorizontalAlignment.Left;
         var slide = new TranslateTransform();
@@ -218,7 +223,7 @@ sealed partial class WeatherDesk
             {
                 if (!link.SwapScreens())
                 {
-                    Alert("兩台都更新到 v15 後，就能在連線中交換位置。");
+                    Alert(UiLanguage.Text("兩台都更新到 v15 後，就能在連線中交換位置。"));
                     return;
                 }
             }
@@ -241,33 +246,37 @@ sealed partial class WeatherDesk
         followLayout.IsEnabled = movable;
         layoutNote.Text =
             model["seat"] == 0 && screens.Seat == shownSeat
-                ? "依 Mouse Without Borders 排列"
-                : "拖曳電腦卡片可交換位置";
+                ? UiLanguage.Text("依 Mouse Without Borders 排列")
+                : UiLanguage.Text("拖曳電腦卡片可交換位置");
         if (paired && !movable)
-            layoutNote.Text = "對方更新至 v15 後即可交換位置";
+            layoutNote.Text = UiLanguage.Text("對方更新至 v15 後即可交換位置");
         for (int s = 1; s >= -1; s -= 2)
         {
             var card = s == 1 ? leftRole : rightRole;
             bool here = s == shownSeat;
             string label = here ? screens.Here : screens.There;
-            string position = s == 1 ? "左" : "右";
+            string position = s == 1 ? UiLanguage.Text("左") : UiLanguage.Text("右");
             string sub = here
-                ? "本機在" + position + "邊  ·  " + (s == 1 ? "往右丟 →" : "← 往左丟")
-                : (s == 1 ? "左機" : "右機") + (paired ? "  ·  已配對" : "  ·  另一台");
+                ? UiLanguage.Text("本機在")
+                    + position
+                    + UiLanguage.Text("邊  ·  ")
+                    + (s == 1 ? UiLanguage.Text("往右丟 →") : UiLanguage.Text("← 往左丟"))
+                : (s == 1 ? UiLanguage.Text("左機") : UiLanguage.Text("右機"))
+                    + (paired ? UiLanguage.Text("  ·  已配對") : UiLanguage.Text("  ·  另一台"));
             card.Background = Ink(here ? "#18505A" : "#192B41");
             card.IsEnabled = movable;
             NameControl(
                 card,
-                "本機在" + position + "邊",
-                label + "　" + sub + "。可拖曳交換位置。"
+                UiLanguage.Text("本機在") + position + UiLanguage.Text("邊"),
+                label + "　" + sub + UiLanguage.Text("。可拖曳交換位置。")
             );
             DeviceCaption(card, label.Length > 20 ? label.Substring(0, 18) + "…" : label, sub);
         }
         if (paired)
             instructions.Text =
                 shownSeat == 1
-                    ? "從右邊丟出去，對方會從左邊接到球。"
-                    : "從左邊丟回去，對方會從右邊接到球。";
+                    ? UiLanguage.Text("從右邊丟出去，對方會從左邊接到球。")
+                    : UiLanguage.Text("從左邊丟回去，對方會從右邊接到球。");
     }
 
     static Controls.TextBox LinkInput(string name, int max)
@@ -342,7 +351,7 @@ sealed partial class WeatherDesk
         {
             local = null;
             NetworkCaption();
-            Alert("目前沒有可用的區網位址，請先連上 Wi-Fi 或有線網路。");
+            Alert(UiLanguage.Text("目前沒有可用的區網位址，請先連上 Wi-Fi 或有線網路。"));
             return;
         }
         menu.PlacementTarget = localPicker;
@@ -352,13 +361,14 @@ sealed partial class WeatherDesk
 
     void NetworkCaption()
     {
-        string label = local == null ? "未找到區網，按此重新搜尋" : local.ToString();
+        string label =
+            local == null ? UiLanguage.Text("未找到區網，按此重新搜尋") : local.ToString();
         var bar = new Controls.DockPanel();
         var arrow = Text("⌄", 15, "#86D6DC", true);
         DockIn(bar, arrow, Controls.Dock.Right);
         bar.Children.Add(Text(label, 13, "#DFEDFA", false));
         localPicker.Content = bar;
-        NameControl(localPicker, "本機網路", label);
+        NameControl(localPicker, UiLanguage.Text("本機網路"), label);
     }
 
     void BuildLink()
@@ -378,14 +388,14 @@ sealed partial class WeatherDesk
                 : (model["seat"] == 1 ? 1 : -1);
         linkPanel = new Controls.StackPanel { Margin = new Thickness(0, 9, 0, 0) };
         var header = new Controls.DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        swapScreens = Button("交換位置");
+        swapScreens = Button(UiLanguage.Text("交換位置"));
         swapScreens.Height = 28;
         swapScreens.Click += delegate
         {
             ArrangeScreens(-shownSeat, false);
         };
         DockIn(header, swapScreens, Controls.Dock.Right);
-        followLayout = Button("依 PowerToys 排列");
+        followLayout = Button(UiLanguage.Text("依 PowerToys 排列"));
         followLayout.Height = 28;
         followLayout.Margin = new Thickness(0, 0, 8, 0);
         followLayout.Click += delegate
@@ -394,7 +404,7 @@ sealed partial class WeatherDesk
                 screens = ScreenOrder.Load();
             if (screens.Seat == 0)
             {
-                Alert("找不到兩台並排的電腦，可拖曳卡片手動排列。");
+                Alert(UiLanguage.Text("找不到兩台並排的電腦，可拖曳卡片手動排列。"));
                 return;
             }
             ArrangeScreens(screens.Seat, true);
@@ -420,7 +430,7 @@ sealed partial class WeatherDesk
         instructions.TextWrapping = TextWrapping.Wrap;
         instructions.Margin = new Thickness(0, 9, 0, 11);
         linkPanel.Children.Add(instructions);
-        localPicker = Button("本機網路");
+        localPicker = Button(UiLanguage.Text("本機網路"));
         localPicker.Height = 36;
         localPicker.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         localPicker.Click += delegate
@@ -429,9 +439,9 @@ sealed partial class WeatherDesk
         };
         Controls.TextBlock networkLabel,
             peerLabel;
-        Field("本機網路", localPicker, null, out networkLabel);
-        codeField = LinkInput("配對碼", 80);
-        copyLink = Button("複製");
+        Field(UiLanguage.Text("本機網路"), localPicker, null, out networkLabel);
+        codeField = LinkInput(UiLanguage.Text("配對碼"), 80);
+        copyLink = Button(UiLanguage.Text("複製"));
         codeField.GotKeyboardFocus += delegate
         {
             if (!codeField.IsReadOnly && codeField.Text.Length > 0)
@@ -449,18 +459,19 @@ sealed partial class WeatherDesk
             try
             {
                 Clipboard.SetText(link.Invitation);
-                Info("已複製配對碼，請只交給另一台電腦。");
+                Info(UiLanguage.Text("已複製配對碼，請只交給另一台電腦。"));
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {
                 codeField.SelectAll();
-                Alert("無法複製，可直接選取配對碼。");
+                Alert(UiLanguage.Text("無法複製，可直接選取配對碼。"));
             }
         };
-        Field("左機配對碼", codeField, copyLink, out codeLabel);
-        peerField = LinkInput("右機 IP，可選填", 96);
-        peerField.ToolTip =
-            "可留空。若一直等待，可填右機的 IPv4。貼上整組資料時只會取用斜線前的 IP。";
+        Field(UiLanguage.Text("左機配對碼"), codeField, copyLink, out codeLabel);
+        peerField = LinkInput(UiLanguage.Text("右機 IP，可選填"), 96);
+        peerField.ToolTip = UiLanguage.Text(
+            "可留空。若一直等待，可填右機的 IPv4。貼上整組資料時只會取用斜線前的 IP。"
+        );
         peerField.GotKeyboardFocus += delegate
         {
             peerField.SelectAll();
@@ -488,22 +499,22 @@ sealed partial class WeatherDesk
                     break;
                 }
         };
-        applyPeer = Button("指定右機");
+        applyPeer = Button(UiLanguage.Text("指定右機"));
         applyPeer.Click += delegate
         {
             RunLinkAction(true);
         };
-        peerRow = Field("右機 IP（選填）", peerField, applyPeer, out peerLabel);
+        peerRow = Field(UiLanguage.Text("右機 IP（選填）"), peerField, applyPeer, out peerLabel);
         peerLabel.FontSize = 12;
         var strip = new Controls.DockPanel { Margin = new Thickness(0, 6, 0, 8) };
-        startLink = Button("建立配對");
+        startLink = Button(UiLanguage.Text("建立配對"));
         startLink.Height = 38;
         startLink.MinWidth = 108;
         startLink.Click += delegate
         {
             RunLinkAction(false);
         };
-        trial = Button("試丟一球");
+        trial = Button(UiLanguage.Text("試丟一球"));
         trial.Height = 38;
         trial.Margin = new Thickness(10, 0, 0, 0);
         trial.Click += delegate
@@ -542,7 +553,7 @@ sealed partial class WeatherDesk
             local = new LinkAddress
             {
                 IP = IPAddress.Parse("192.0.2.12"),
-                Label = "Wi-Fi  ·  範例",
+                Label = UiLanguage.Text("Wi-Fi  ·  範例"),
             };
             if (link != null)
                 role = link.Side;
@@ -599,41 +610,49 @@ sealed partial class WeatherDesk
             paired
                 ? (
                     shownSeat == 1
-                        ? "從右邊丟出去，對方會從左邊接到球。"
-                        : "從左邊丟回去，對方會從右邊接到球。"
+                        ? UiLanguage.Text("從右邊丟出去，對方會從左邊接到球。")
+                        : UiLanguage.Text("從左邊丟回去，對方會從右邊接到球。")
                 )
             : running && left ? RightInstructions
-            : running ? "等待左機回應。若選錯位置，可直接點上方另一邊重新配對。"
-            : left ? "本機在左邊。按「建立配對」，把完整配對碼交給右機。"
-            : "本機在右邊。貼上左機產生的整組配對碼（含 IP 與斜線），按「加入配對」。";
+            : running ? UiLanguage.Text("等待左機回應。若選錯位置，可直接點上方另一邊重新配對。")
+            : left ? UiLanguage.Text("本機在左邊。按「建立配對」，把完整配對碼交給右機。")
+            : UiLanguage.Text(
+                "本機在右邊。貼上左機產生的整組配對碼（含 IP 與斜線），按「加入配對」。"
+            );
         codeField.IsReadOnly = left || running;
-        codeLabel.Text = paired ? "對方 IP" : "左機配對碼";
+        codeLabel.Text = paired ? UiLanguage.Text("對方 IP") : UiLanguage.Text("左機配對碼");
         if (paired)
             codeField.Text = link.Peer;
         else if (running)
             codeField.Text = link.Invitation;
         else if (left)
-            codeField.Text = "按「建立配對」取得連線資訊";
+            codeField.Text = UiLanguage.Text("按「建立配對」取得連線資訊");
         copyLink.Visibility =
             left && running && !paired ? Visibility.Visible : Visibility.Collapsed;
         peerRow.Visibility = left && running && !paired ? Visibility.Visible : Visibility.Collapsed;
         LabelButton(
             startLink,
-            running ? "中斷連線"
-                : left ? "建立配對"
-                : "加入配對"
+            running ? UiLanguage.Text("中斷連線")
+                : left ? UiLanguage.Text("建立配對")
+                : UiLanguage.Text("加入配對")
         );
         startLink.Background = Ink(running ? "#482F3C" : "#66DBD3");
         startLink.Foreground = Ink(running ? "#FFD4D7" : "#0B2734");
         Info(
-            paired ? "可先試丟一球。按住飛來的雪球，往回甩再放手就能回傳。"
+            paired ? UiLanguage.Text("可先試丟一球。按住飛來的雪球，往回甩再放手就能回傳。")
             : running
                 ? (
                     left
-                        ? "右機 IP 可留空。若兩台都建立了配對，請在右機改選「本機在右邊」。"
-                        : "若一直等不到回應，請把上方本機 IP 填到左機的「右機 IP」。"
+                        ? UiLanguage.Text(
+                            "右機 IP 可留空。若兩台都建立了配對，請在右機改選「本機在右邊」。"
+                        )
+                        : UiLanguage.Text(
+                            "若一直等不到回應，請把上方本機 IP 填到左機的「右機 IP」。"
+                        )
                 )
-            : "配對時先用 UDP，未連上會自動嘗試 TCP（連接埠 48762）。結束程式後配對碼失效。"
+            : UiLanguage.Text(
+                "配對時先用 UDP，未連上會自動嘗試 TCP（連接埠 48762）。結束程式後配對碼失效。"
+            )
         );
         RefreshLink(linkPaused);
     }
@@ -661,7 +680,7 @@ sealed partial class WeatherDesk
             peerField.Text = address.ToString();
             peerField.CaretIndex = peerField.Text.Length;
             extractedAddress = true;
-            Info("已取出右機 IP，配對碼維持不變。兩台只需共用左機的配對碼。");
+            Info(UiLanguage.Text("已取出右機 IP，配對碼維持不變。兩台只需共用左機的配對碼。"));
         }
         finally
         {
@@ -681,13 +700,13 @@ sealed partial class WeatherDesk
                 link.AimAt(peerField.Text);
                 if (String.IsNullOrWhiteSpace(peerField.Text))
                 {
-                    Info("已清除指定的 IP，仍使用原本的配對碼。");
+                    Info(UiLanguage.Text("已清除指定的 IP，仍使用原本的配對碼。"));
                     return;
                 }
                 Info(
                     extractedAddress
-                        ? "已指定右機。兩台共用左機配對碼，請勿在右機另建配對。"
-                        : "已指定右機，請確認右機輸入的是這台的完整配對碼。"
+                        ? UiLanguage.Text("已指定右機。兩台共用左機配對碼，請勿在右機另建配對。")
+                        : UiLanguage.Text("已指定右機，請確認右機輸入的是這台的完整配對碼。")
                 );
                 return;
             }
@@ -712,7 +731,7 @@ sealed partial class WeatherDesk
             }
             if (local == null)
             {
-                Alert("請先選擇本機網路。");
+                Alert(UiLanguage.Text("請先選擇本機網路。"));
                 return;
             }
             if (role == 1)
@@ -729,8 +748,8 @@ sealed partial class WeatherDesk
         {
             Alert(
                 ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                    ? "UDP 48762 已被占用，請先結束重複執行的程式。"
-                    : "無法使用選取的網路，請重新選擇本機 IP。"
+                    ? UiLanguage.Text("UDP 48762 已被占用，請先結束重複執行的程式。")
+                    : UiLanguage.Text("無法使用選取的網路，請重新選擇本機 IP。")
             );
         }
     }
@@ -763,11 +782,16 @@ sealed partial class WeatherDesk
             UpdateCards();
         bool armed = paired && link.ComputerEdgeOpen && !paused;
         linkStatus.Text =
-            !running ? "●   未連線"
-            : !paired ? (paused ? "●   等待配對 · 雪景暫停" : "●   等待配對")
-            : paused ? "●   本機已暫停"
-            : !link.PeerPlaying ? "●   對方已暫停"
-            : "●   已連線 · " + link.Transport;
+            !running ? UiLanguage.Text("●   未連線")
+            : !paired
+                ? (
+                    paused
+                        ? UiLanguage.Text("●   等待配對 · 雪景暫停")
+                        : UiLanguage.Text("●   等待配對")
+                )
+            : paused ? UiLanguage.Text("●   本機已暫停")
+            : !link.PeerPlaying ? UiLanguage.Text("●   對方已暫停")
+            : UiLanguage.Text("●   已連線 · ") + link.Transport;
         linkStatus.Foreground = Ink(
             armed ? "#79E3CE"
             : running ? "#FFD69B"
@@ -775,11 +799,16 @@ sealed partial class WeatherDesk
         );
         string numbers =
             paired && link.Route != 0 && !link.ComputerEdgeOpen
-                ? "同側由手機接球，請將手機換到另一側"
-            : running ? String.Format("已送出 {0}    已接收 {1}", link.Sent, link.Received)
+                ? UiLanguage.Text("同側由手機接球，請將手機換到另一側")
+            : running
+                ? String.Format(
+                    UiLanguage.Text("已送出 {0}    已接收 {1}"),
+                    link.Sent,
+                    link.Received
+                )
             : "";
         if (running && link.Unconfirmed > 0)
-            numbers += "    未確認 " + link.Unconfirmed;
+            numbers += UiLanguage.Text("    未確認 ") + link.Unconfirmed;
         counts.Text = numbers;
         string diagnosis = running ? link.Diagnosis : null;
         shotCard.Visibility =
@@ -790,12 +819,14 @@ sealed partial class WeatherDesk
         {
             var f = link.LastFlight;
             lastShot.Text =
-                paused ? "配對成功。請按左下角「繼續雪景」恢復收發。"
-                : !link.PeerPlaying ? "請在另一台按「繼續雪景」恢復收發。"
-                : f.r == 0 ? "試丟後可核對兩端的球徑和速度。"
+                paused ? UiLanguage.Text("配對成功。請按左下角「繼續雪景」恢復收發。")
+                : !link.PeerPlaying ? UiLanguage.Text("請在另一台按「繼續雪景」恢復收發。")
+                : f.r == 0 ? UiLanguage.Text("試丟後可核對兩端的球徑和速度。")
                 : String.Format(
-                    "{0}   {1}     直徑 {2:0.0} px     速度 {3:0.0} px/s     自轉 {4:0.0} rad/s",
-                    link.LastInbound ? "最近接收" : "最近送出",
+                    UiLanguage.Text(
+                        "{0}   {1}     直徑 {2:0.0} px     速度 {3:0.0} px/s     自轉 {4:0.0} rad/s"
+                    ),
+                    link.LastInbound ? UiLanguage.Text("最近接收") : UiLanguage.Text("最近送出"),
                     f.vx > 0 ? "→" : "←",
                     2 * f.r,
                     Math.Sqrt(f.vx * f.vx + f.vy * f.vy + f.vz * f.vz),

@@ -243,7 +243,7 @@ class DesktopOverlay : Window
             panel.SyncMode();
             panel.State(drift?.WeatherName ?? "", paused);
         }
-        pauseMenu.Text = paused ? "繼續飄雪" : "暫停飄雪";
+        pauseMenu.Text = paused ? UiLanguage.Text("繼續飄雪") : UiLanguage.Text("暫停飄雪");
         if (!play.Checked)
         {
             drift?.Release();
@@ -265,7 +265,7 @@ class DesktopOverlay : Window
         PublishSettings();
         saveAt = watch.Elapsed.TotalSeconds + .32;
         if (panel != null)
-            panel.SaveStatus("已套用，正在儲存…");
+            panel.SaveStatus(UiLanguage.Text("已套用，正在儲存…"));
         if (switching)
             SaveNow();
     }
@@ -277,7 +277,9 @@ class DesktopOverlay : Window
         bool ok = settings.Save(Tuning.Location);
         saveAt = ok ? double.PositiveInfinity : watch.Elapsed.TotalSeconds + 10;
         if (panel != null)
-            panel.SaveStatus(ok ? "設定已儲存" : "無法儲存，稍後重試");
+            panel.SaveStatus(
+                ok ? UiLanguage.Text("設定已儲存") : UiLanguage.Text("無法儲存，稍後重試")
+            );
     }
 
     void MenuChange(string key, int value)
@@ -341,8 +343,34 @@ class DesktopOverlay : Window
             source.CompositionTarget.RenderMode = mode;
     }
 
+    void UpdateLanguage()
+    {
+        foreach (WinForms.ToolStripItem item in tray.ContextMenuStrip.Items)
+            item.Text = UiLanguage.Text(item.Tag as string);
+        pauseMenu.Text = UiLanguage.Text(paused ? "繼續飄雪" : "暫停飄雪");
+        tray.Text = PauseShortcut.TrayText;
+        lab?.RefreshLanguage();
+    }
+
     void Command(string command)
     {
+        if (command == "language" && panel != null)
+        {
+            var old = panel;
+            settings.Set("english", UiLanguage.English ? 0 : 1);
+            UiLanguage.English = settings.Is("english");
+            saveAt = 0;
+            old.Close();
+            UpdateLanguage();
+            OpenDesk();
+            panel.Left = old.Left;
+            panel.Top = old.Top;
+            panel.Width = old.Width;
+            panel.Height = old.Height;
+            panel.RestoreNavigation(old);
+            SaveNow();
+            return;
+        }
         if (
             (command == "放晴" && !settings.Is("sun"))
             || ((command == "暴風雪" || command == "aim") && !settings.Is("storm"))
@@ -497,6 +525,7 @@ class DesktopOverlay : Window
         bool showLink
     )
     {
+        UiLanguage.English = settings.Is("english");
         Title = "Snowfall";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -674,8 +703,10 @@ class DesktopOverlay : Window
                 Close();
             }
         );
+        foreach (WinForms.ToolStripItem entry in menu.Items)
+            entry.Tag = entry.Text;
         tray.ContextMenuStrip = menu;
-        tray.Text = PauseShortcut.TrayText;
+        UpdateLanguage();
         tray.Visible = true;
         Closed += delegate
         {

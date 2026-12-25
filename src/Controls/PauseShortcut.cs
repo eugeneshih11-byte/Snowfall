@@ -13,7 +13,8 @@ static class PauseShortcut
             Environment.GetFolderPath(Environment.SpecialFolder.Programs),
             "Snowfall Toggle.lnk"
         );
-    internal static string TrayText => "Snowfall · " + (Read(Link) ?? "控制中心") + " 開關飄雪";
+    internal static string TrayText =>
+        "Snowfall · " + (Read(Link) ?? UiLanguage.Text("控制中心")) + UiLanguage.Text(" 開關飄雪");
 
     internal static string Combination(Key key, ModifierKeys mods)
     {
@@ -102,25 +103,26 @@ sealed partial class WeatherDesk
     Controls.Button ShortcutButton()
     {
         string currentKey = PauseShortcut.Read(PauseShortcut.Link);
-        var button = Button(currentKey ?? "設定暫停快捷鍵");
+        var button = Button(currentKey ?? UiLanguage.Text("設定暫停快捷鍵"));
         button.Margin = new Thickness(18, 5, 18, 0);
         button.FontSize = 12;
         button.Height = 28;
-        button.ToolTip =
-            "點一下修改暫停與繼續快捷鍵，可加 Shift。請避開其他程式的快捷鍵，Esc 取消。";
+        button.ToolTip = UiLanguage.Text(
+            "點一下修改暫停與繼續快捷鍵，可加 Shift。請避開其他程式的快捷鍵，Esc 取消。"
+        );
         bool listening = false;
         Action finish = delegate
         {
             listening = false;
-            button.Content = currentKey ?? "設定暫停快捷鍵";
-            AutomationProperties.SetName(button, "修改暫停快捷鍵 " + currentKey);
+            button.Content = currentKey ?? UiLanguage.Text("設定暫停快捷鍵");
+            AutomationProperties.SetName(button, UiLanguage.Text("修改暫停快捷鍵 ") + currentKey);
         };
         finish();
         button.Click += delegate
         {
             button.Focus();
             listening = true;
-            button.Content = "按 Ctrl + Alt + 字母或數字";
+            button.Content = UiLanguage.Text("按 Ctrl + Alt + 字母或數字");
         };
         button.LostKeyboardFocus += delegate
         {
@@ -145,11 +147,11 @@ sealed partial class WeatherDesk
                 PauseShortcut.Save(PauseShortcut.Link, combo);
                 currentKey = combo;
                 action("shortcut");
-                SaveStatus("已儲存快捷鍵");
+                SaveStatus(UiLanguage.Text("已儲存快捷鍵"));
             }
             catch (Exception)
             {
-                SaveStatus("無法寫入快捷鍵，請檢查開始功能表捷徑");
+                SaveStatus(UiLanguage.Text("無法寫入快捷鍵，請檢查開始功能表捷徑"));
             }
             finish();
         };

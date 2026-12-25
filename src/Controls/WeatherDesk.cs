@@ -179,14 +179,14 @@ sealed partial class WeatherDesk : Window
     internal readonly Tuning model;
     readonly Action changed;
     readonly Action<string> action;
-    static readonly string[] titles =
+    readonly string[] titles =
     {
-        "飄雪與積雪",
-        "暴風雪",
-        "太陽與融水",
-        "雪球物理",
-        "三維模擬",
-        "裝置連線",
+        UiLanguage.Text("飄雪與積雪"),
+        UiLanguage.Text("暴風雪"),
+        UiLanguage.Text("太陽與融水"),
+        UiLanguage.Text("雪球物理"),
+        UiLanguage.Text("三維模擬"),
+        UiLanguage.Text("裝置連線"),
     };
     static readonly string[] icons =
     {
@@ -198,7 +198,7 @@ sealed partial class WeatherDesk : Window
         "M1 6 H8 V14 H1 Z M12 6 H19 V14 H12 Z M3 17 H6 M14 17 H17 M4 3 H16 L14 1 M16 3 L14 5",
         "M6 1 H14 Q16 1 16 3 V17 Q16 19 14 19 H6 Q4 19 4 17 V3 Q4 1 6 1 M8 4 H12 M9 16 H11",
     };
-    readonly Controls.Button[] nav = new Controls.Button[titles.Length];
+    readonly Controls.Button[] nav;
     readonly Controls.CheckBox modeSwitch = new Controls.CheckBox
     {
         VerticalAlignment = VerticalAlignment.Center,
@@ -210,13 +210,18 @@ sealed partial class WeatherDesk : Window
     }
     Controls.Button laboratory;
     readonly Controls.TextBlock particleCount = Text("3D", 11, "#84BFCA", false);
-    readonly Controls.TextBlock current = Text("一般飄雪", 17, "#F4FBFF", true);
-    readonly Controls.TextBlock save = Text("設定會自動儲存", 12, "#91ABC2", false);
+    readonly Controls.TextBlock current = Text(UiLanguage.Text("一般飄雪"), 17, "#F4FBFF", true);
+    readonly Controls.TextBlock save = Text(
+        UiLanguage.Text("設定會自動儲存"),
+        12,
+        "#91ABC2",
+        false
+    );
     readonly Controls.TextBlock heading = Text("", 22, "#F1F7FC", true);
     readonly Controls.StackPanel rows = new Controls.StackPanel();
     readonly Landscape land = new Landscape();
     readonly Controls.ScrollViewer scroller = new Controls.ScrollViewer();
-    readonly Controls.Button pause = Button("暫停雪景");
+    readonly Controls.Button pause = Button(UiLanguage.Text("暫停雪景"));
     readonly Controls.DockPanel root = new Controls.DockPanel();
     int page = -1;
 
@@ -305,12 +310,13 @@ sealed partial class WeatherDesk : Window
         MotionInput input = null
     )
     {
+        nav = new Controls.Button[titles.Length];
         model = settings;
         changed = onChange;
         action = onAction;
         tiltInput = input ?? new MotionInput();
         link = network;
-        Title = "Snowfall 控制中心";
+        Title = UiLanguage.Text("Snowfall 控制中心");
         Background = Ink("#101C2C");
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = new FontFamily("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
@@ -348,9 +354,9 @@ sealed partial class WeatherDesk : Window
         word.FontFamily = new FontFamily("Segoe UI");
         word.Margin = new Thickness(9, 0, 13, 1);
         brand.Children.Add(word);
-        brand.Children.Add(Text("控制中心", 13, "#93ACC4", false));
+        brand.Children.Add(Text(UiLanguage.Text("控制中心"), 13, "#93ACC4", false));
         var build = Text("v" + Boot.DisplayVersion, 11, "#82C9D1", true);
-        build.ToolTip = "3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz";
+        build.ToolTip = UiLanguage.Text("3D 粒子模擬 100 Hz · 2D Aether.Physics2D 180 Hz");
         brand.Children.Add(
             new Controls.Border
             {
@@ -364,13 +370,28 @@ sealed partial class WeatherDesk : Window
         );
         var caps = Row();
         caps.Margin = new Thickness(0, 0, 7, 0);
+        var language = Button(UiLanguage.English ? "繁中" : "English");
+        language.Height = 28;
+        language.Padding = new Thickness(10, 0, 10, 0);
+        language.Margin = new Thickness(0, 0, 10, 0);
+        language.ToolTip = "English / 繁體中文";
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(language, true);
+        language.Click += delegate
+        {
+            action("language");
+        };
+        caps.Children.Add(language);
         var mode = Row();
         mode.Margin = new Thickness(6, 0, 19, 0);
-        var modeTitle = Text("3D 模擬", 13, "#D6E6F5", true);
+        var modeTitle = Text(UiLanguage.Text("3D 模擬"), 13, "#D6E6F5", true);
         modeTitle.Margin = new Thickness(0, 0, 10, 0);
         mode.Children.Add(modeTitle);
         mode.Children.Add(modeSwitch);
-        NameControl(modeSwitch, "3D 模擬總開關", "關閉可切回 2D，繼續飄雪、滾球和融雪");
+        NameControl(
+            modeSwitch,
+            UiLanguage.Text("3D 模擬總開關"),
+            UiLanguage.Text("關閉可切回 2D，繼續飄雪、滾球和融雪")
+        );
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(modeSwitch, true);
         modeSwitch.Click += delegate
         {
@@ -386,9 +407,9 @@ sealed partial class WeatherDesk : Window
                 Background = Ink("#2B415A"),
             }
         );
-        foreach (string key in new[] { "最小化", "關閉設定" })
+        foreach (string key in new[] { UiLanguage.Text("最小化"), UiLanguage.Text("關閉設定") })
         {
-            bool minimize = key == "最小化";
+            bool minimize = key == UiLanguage.Text("最小化");
             var b = Button(key);
             b.Padding = new Thickness(0);
             b.Width = 43;
@@ -431,14 +452,16 @@ sealed partial class WeatherDesk : Window
             Margin = new Thickness(14, 12, 0, 0),
             VerticalAlignment = VerticalAlignment.Top,
         };
-        title.Children.Add(Text("目前天氣", 11, "#CEE4F4", false));
+        title.Children.Add(Text(UiLanguage.Text("目前天氣"), 11, "#CEE4F4", false));
         current.Margin = new Thickness(0, 4, 0, 0);
         title.Children.Add(current);
         hero.Children.Add(title);
         DockIn(side, hero, Controls.Dock.Top);
         var bottom = new Controls.StackPanel { Margin = new Thickness(16, 6, 16, 20) };
         pause.Height = 35;
-        pause.ToolTip = "暫停會清空雪景。未開啟連線服務時程式會退出，用快捷鍵或桌面捷徑重新開始。";
+        pause.ToolTip = UiLanguage.Text(
+            "暫停會清空雪景。未開啟連線服務時程式會退出，用快捷鍵或桌面捷徑重新開始。"
+        );
         pause.Click += delegate
         {
             action("pause");
@@ -468,7 +491,7 @@ sealed partial class WeatherDesk : Window
         var area = new Controls.DockPanel { Margin = new Thickness(29, 0, 29, 0) };
         root.Children.Add(area);
         var cap = new Controls.DockPanel { Height = 73, LastChildFill = true };
-        reset = Button("還原此頁");
+        reset = Button(UiLanguage.Text("還原此頁"));
         reset.Background = Ink("#1D3046");
         reset.Foreground = Ink("#BFD5E7");
         reset.Click += delegate
@@ -481,7 +504,7 @@ sealed partial class WeatherDesk : Window
         DockIn(cap, linkStatus, Controls.Dock.Right);
         cap.Children.Add(heading);
         DockIn(area, cap, Controls.Dock.Top);
-        laboratory = Button("開啟 3D 試驗場");
+        laboratory = Button(UiLanguage.Text("開啟 3D 試驗場"));
         laboratory.Background = Ink("#12465A");
         laboratory.Foreground = Ink("#A3F5EE");
         laboratory.Margin = new Thickness(6, 0, 10, 0);
@@ -503,7 +526,7 @@ sealed partial class WeatherDesk : Window
         int z = 0;
         foreach (string label in new[] { "飄雪", "暴風雪", "放晴" })
         {
-            string name = label;
+            string name = UiLanguage.Text(label);
             var b = Button(name);
             b.Height = 36;
             if (z == 1)
@@ -523,7 +546,7 @@ sealed partial class WeatherDesk : Window
                 b.Background = Ink("#40352C");
             b.Click += delegate
             {
-                action(name);
+                action(label);
             };
             group.Children.Add(b);
             z++;
@@ -662,14 +685,29 @@ sealed partial class WeatherDesk : Window
         rows.Children.Add(panel);
     }
 
+    internal void RestoreNavigation(WeatherDesk old)
+    {
+        SelectPage(old.page);
+        if (page == 5 && old.deviceView != DeviceView.Overview)
+        {
+            OpenDevices(old.deviceView);
+            if (old.deviceView == DeviceView.Code && (link == null || !link.Running))
+            {
+                SetRole(old.role);
+                codeField.Text = old.codeField.Text;
+                peerField.Text = old.peerField.Text;
+            }
+        }
+    }
+
     internal void SelectPage(int n)
     {
         page = n == 6 ? 5 : n;
         heading.Text = titles[page];
         if (n >= 5)
-            SaveStatus("配對僅本次有效");
-        else if (save.Text == "配對僅本次有效")
-            SaveStatus("設定會自動儲存");
+            SaveStatus(UiLanguage.Text("配對僅本次有效"));
+        else if (save.Text == UiLanguage.Text("配對僅本次有效"))
+            SaveStatus(UiLanguage.Text("設定會自動儲存"));
         reset.Visibility = page >= 5 ? Visibility.Collapsed : Visibility.Visible;
         linkStatus.Visibility = page == 5 ? Visibility.Visible : Visibility.Collapsed;
         laboratory.Visibility = particleCount.Visibility =
@@ -724,9 +762,9 @@ sealed partial class WeatherDesk : Window
         laboratory.IsEnabled = active && !tiltPaused;
         laboratory.Opacity = laboratory.IsEnabled ? 1 : .48;
         if (!active)
-            particleCount.Text = "目前使用 2D，開啟 3D 後即可進入試驗場";
-        else if (particleCount.Text.StartsWith("目前使用 2D"))
-            particleCount.Text = "3D 模擬已開啟";
+            particleCount.Text = UiLanguage.Text("目前使用 2D，開啟 3D 後即可進入試驗場");
+        else if (particleCount.Text.StartsWith(UiLanguage.Text("目前使用 2D")))
+            particleCount.Text = UiLanguage.Text("3D 模擬已開啟");
     }
 
     public void RefreshPage()
@@ -743,7 +781,7 @@ sealed partial class WeatherDesk : Window
     public void SaveStatus(string s)
     {
         save.Text = s;
-        save.Foreground = Ink(s.Contains("無法") ? "#FFB385" : "#9AB7CC");
+        save.Foreground = Ink(s.Contains(UiLanguage.Text("無法")) ? "#FFB385" : "#9AB7CC");
     }
 
     public void State(string weather, bool paused)
@@ -755,7 +793,7 @@ sealed partial class WeatherDesk : Window
             laboratory.Opacity = laboratory.IsEnabled ? 1 : .48;
             MotionStatus();
         }
-        var label = paused ? "已暫停" : weather;
+        var label = paused ? UiLanguage.Text("已暫停") : UiLanguage.Text(weather);
         if (label != current.Text)
         {
             current.Text = label;
@@ -763,7 +801,7 @@ sealed partial class WeatherDesk : Window
             land.storm = weather == "暴風雪";
             land.InvalidateVisual();
         }
-        string msg = paused ? "繼續雪景" : "暫停雪景";
+        string msg = paused ? UiLanguage.Text("繼續雪景") : UiLanguage.Text("暫停雪景");
         if ((string)pause.Content != msg)
         {
             pause.Content = msg;

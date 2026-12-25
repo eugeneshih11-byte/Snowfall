@@ -115,11 +115,13 @@ internal sealed class VolumeScene : ISnowballPointer
         get
         {
             if (fluid == null)
-                return volumeError ? "3D 模組載入失敗，使用二維模式" : "二維模式";
+                return volumeError
+                    ? UiLanguage.Text("3D 模組載入失敗，使用二維模式")
+                    : UiLanguage.Text("二維模式");
             var s = fluid.Last;
             return string.Format(
-                "{0}   {1} FPS   雪 {2:N0}   水 {3:N0}   球 {4}",
-                fluid.Reduced ? "流暢" : "自訂",
+                UiLanguage.Text("{0}   {1} FPS   雪 {2:N0}   水 {3:N0}   球 {4}"),
+                fluid.Reduced ? UiLanguage.Text("流暢") : UiLanguage.Text("自訂"),
                 fluid.FrameRate,
                 s.snow,
                 s.water,

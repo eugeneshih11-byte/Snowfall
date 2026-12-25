@@ -33,7 +33,9 @@ static class TestProgram
         }
         try
         {
-            if (args.Length == 1 && args[0] == "--sleep")
+            if (args.Length == 1 && args[0] == "--english")
+                WeatherDesk.VerifyEnglish();
+            else if (args.Length == 1 && args[0] == "--sleep")
                 HibernateChecks.Measure();
             else if (args.Length == 1 && args[0] == "--edges")
                 LinkChecks.VerifyFastEdges();

@@ -6,6 +6,67 @@ using System.Windows.Media.Imaging;
 
 partial class WeatherDesk
 {
+    internal static void VerifyEnglish()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ini");
+        var settings = new Tuning();
+        settings.Set("english", 1);
+        try
+        {
+            if (!settings.Save(path) || !Tuning.Read(path).Is("english"))
+                throw new Exception("language preference");
+            UiLanguage.English = true;
+            using (var connection = new SnowLink())
+            {
+                var desk = new WeatherDesk(
+                    settings,
+                    delegate { },
+                    delegate(string s) { },
+                    connection
+                );
+                for (int i = 0; i < 6; i++)
+                    desk.Snapshot(i, "English" + i + ".png");
+                if (
+                    desk.heading.Text != "Devices"
+                    || desk.current.Text != "Light snow"
+                    || (string)desk.pause.Content != "Pause snow"
+                )
+                    throw new Exception("English control panel");
+                desk.OpenDevices(DeviceView.Add);
+                desk.Snapshot(-1, "EnglishAdd.png");
+                desk.OpenDevices(DeviceView.Code);
+                desk.Snapshot(-1, "EnglishCode.png");
+                desk.OpenDevices(DeviceView.Scan);
+                desk.Snapshot(-1, "EnglishScan.png");
+                UiLanguage.English = false;
+                var second = new WeatherDesk(
+                    settings,
+                    delegate { },
+                    delegate(string s) { },
+                    connection
+                );
+                second.RestoreNavigation(desk);
+                if (
+                    second.deviceView != DeviceView.Scan
+                    || second.heading.Text != "掃碼連線"
+                    || connection.Running
+                    || connection.Phone.Running
+                )
+                    throw new Exception("restore language");
+                second.Close();
+                desk.Close();
+            }
+        }
+        finally
+        {
+            UiLanguage.English = false;
+            File.Delete(path);
+        }
+        Console.WriteLine(
+            "PASS language preference, English panels, Chinese restore and device navigation"
+        );
+    }
+
     internal void VerifySwitch()
     {
         if (model.Is("volume") || modeSwitch.IsChecked != false || laboratory.IsEnabled)

@@ -208,7 +208,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
         IPAddress ip;
         string text = input.Trim();
         if (!IPAddress.TryParse(text, out ip) || ip.ToString() != text || !LocalNetwork(ip))
-            throw new ArgumentException("請填區域網路或虛擬區網的 IPv4 位址。");
+            throw new ArgumentException(UiLanguage.Text("請填區域網路或虛擬區網的 IPv4 位址。"));
         return ip;
     }
 
@@ -225,7 +225,9 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
         LinkAddress match = null;
         foreach (var n in networks)
             if (n.IP.Equals(host))
-                throw new ArgumentException("這是本機的 IP。請貼上左邊那台電腦產生的配對碼。");
+                throw new ArgumentException(
+                    UiLanguage.Text("這是本機的 IP。請貼上左邊那台電腦產生的配對碼。")
+                );
         if (current != null && current.Matches(host))
             return current;
         foreach (var n in networks)
@@ -253,7 +255,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
         catch (ArgumentException)
         {
             throw new ArgumentException(
-                "請填右機「本機網路」顯示的 IPv4 位址。配對碼要在右機輸入。"
+                UiLanguage.Text("請填右機「本機網路」顯示的 IPv4 位址。配對碼要在右機輸入。")
             );
         }
     }
@@ -283,7 +285,9 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
     {
         string value = key.Replace("-", "").Replace(" ", "").Trim().ToUpperInvariant();
         if (value.Length != 20 || value.Trim(Alphabet.ToCharArray()).Length != 0)
-            throw new ArgumentException("請貼上左機的完整配對碼，包含 IP 和 20 個英數字。");
+            throw new ArgumentException(
+                UiLanguage.Text("請貼上左機的完整配對碼，包含 IP 和 20 個英數字。")
+            );
         return value;
     }
 
@@ -299,11 +303,13 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
     {
         string[] parts = invitation.Normalize(NormalizationForm.FormKC).Trim().Split('/');
         if (parts.Length != 2)
-            throw new ArgumentException("請貼上左機的完整配對碼，包含 IP 和斜線。");
+            throw new ArgumentException(
+                UiLanguage.Text("請貼上左機的完整配對碼，包含 IP 和斜線。")
+            );
         IPAddress host = ParseAddress(parts[0]);
         if (local.Equals(host))
             throw new ArgumentException(
-                "這是本機的配對碼。請在右機貼上左邊那台電腦產生的完整配對碼。"
+                UiLanguage.Text("這是本機的配對碼。請在右機貼上左邊那台電腦產生的完整配對碼。")
             );
         Start(local, host, -1, Normalize(parts[1]));
     }
@@ -314,7 +320,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
             return;
         IPAddress other = String.IsNullOrWhiteSpace(address) ? null : PeerAddress(address);
         if (other != null && other.Equals(BoundAddress))
-            throw new ArgumentException("請填右邊那台電腦的 IP。");
+            throw new ArgumentException(UiLanguage.Text("請填右邊那台電腦的 IP。"));
         DropStream();
         observed = null;
         began = watch.ElapsedMilliseconds;
@@ -329,7 +335,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
         if (
             !LocalNetwork(local) || (other != null && (!LocalNetwork(other) || other.Equals(local)))
         )
-            throw new ArgumentException("請選擇不同電腦的區網 IP。");
+            throw new ArgumentException(UiLanguage.Text("請選擇不同電腦的區網 IP。"));
         Open(local, other, side, key, Port, Port);
     }
 
@@ -343,7 +349,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
     )
     {
         if ((side != 1 && side != -1) || (side == -1 && other == null))
-            throw new ArgumentException("請先選擇左右位置。");
+            throw new ArgumentException(UiLanguage.Text("請先選擇左右位置。"));
         key = Normalize(key);
         Dispose();
         Error = null;
@@ -422,7 +428,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
                 e.SocketErrorCode != SocketError.WouldBlock
                 && e.SocketErrorCode != SocketError.ConnectionReset
             )
-                Error = "傳送失敗，請確認兩台的網路和 IP。";
+                Error = UiLanguage.Text("傳送失敗，請確認兩台的網路和 IP。");
         }
     }
 
@@ -472,13 +478,23 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
         // a usable route, and never receives a reply.
         if (buffer[4] == Hello && !Paired && unchecked((sbyte)buffer[5]) == Side)
         {
-            Observe("兩邊選了相同位置。左機按「建立配對」，右機改選「本機在右邊」加入。", now);
+            Observe(
+                UiLanguage.Text(
+                    "兩邊選了相同位置。左機按「建立配對」，右機改選「本機在右邊」加入。"
+                ),
+                now
+            );
             return;
         }
         if (!Authentic())
         {
             if (buffer[4] == Hello && !Paired)
-                Observe("收到連線請求，但配對碼不同。請在右機重新貼上左機目前的完整配對碼。", now);
+                Observe(
+                    UiLanguage.Text(
+                        "收到連線請求，但配對碼不同。請在右機重新貼上左機目前的完整配對碼。"
+                    ),
+                    now
+                );
             return;
         }
         using (var r = new BinaryReader(new MemoryStream(buffer, 0, BodyBytes, false)))
@@ -664,7 +680,7 @@ internal sealed partial class SnowLink : IDisposable, ISnowballTransport
                     e.SocketErrorCode == SocketError.NetworkDown
                     || e.SocketErrorCode == SocketError.NetworkUnreachable
                 )
-                    Error = "網路暫時無法使用，請確認連線。";
+                    Error = UiLanguage.Text("網路暫時無法使用，請確認連線。");
                 break;
             }
         }

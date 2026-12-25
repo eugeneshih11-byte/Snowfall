@@ -7,10 +7,13 @@ sealed class Tuning
 {
     internal sealed class Option
     {
-        public readonly string key,
-            title,
-            unit,
-            hint;
+        public readonly string key;
+        readonly string rawTitle,
+            rawUnit,
+            rawHint;
+        public string title => UiLanguage.Text(rawTitle);
+        public string unit => UiLanguage.Text(rawUnit);
+        public string hint => UiLanguage.Text(rawHint);
         public readonly int page,
             min,
             max,
@@ -34,14 +37,14 @@ sealed class Tuning
         )
         {
             this.key = key;
-            this.title = title;
+            rawTitle = title;
             this.page = page;
-            this.hint = hint;
+            rawHint = hint;
             this.min = min;
             this.max = max;
             this.step = step;
             this.initial = initial;
-            this.unit = unit;
+            rawUnit = unit;
         }
 
         public int Clamp(int n)
@@ -236,6 +239,7 @@ sealed class Tuning
             100,
             "%"
         ),
+        new Option(8, "english", "語言", "English", 0, 1, 1, 0, "switch"),
         new Option(7, "seat", "螢幕位置", "自動、左邊或右邊", 0, 2, 1, 0, ""),
     };
     readonly Dictionary<string, int> values = new Dictionary<string, int>();

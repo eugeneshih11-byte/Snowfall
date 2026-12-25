@@ -38,14 +38,20 @@ internal sealed partial class SnowLink
             if (now - began < 3500)
                 return null;
             if (listenerUnavailable)
-                return "TCP 備援埠無法使用，目前使用 UDP。請確認兩台都選對網路。";
+                return UiLanguage.Text("TCP 備援埠無法使用，目前使用 UDP。請確認兩台都選對網路。");
             if (Side > 0)
                 return peer == null
-                    ? "尚未收到右機的配對請求。右機請選「本機在右邊」並加入。兩台更新後可自動改用 TCP。"
-                    : "已指定右機，尚未配對。請核對右機 IP，或清空指定地址再試。";
+                    ? UiLanguage.Text(
+                        "尚未收到右機的配對請求。右機請選「本機在右邊」並加入。兩台更新後可自動改用 TCP。"
+                    )
+                    : UiLanguage.Text("已指定右機，尚未配對。請核對右機 IP，或清空指定地址再試。");
             if (streamRemote != null)
-                return "已接通 TCP，正在等左機驗證。請確認兩台都使用新版和同一組配對碼。";
-            return "尚未收到左機回覆。請核對左機 IP、網卡及防火牆。兩台也可改用同一個虛擬區網。";
+                return UiLanguage.Text(
+                    "已接通 TCP，正在等左機驗證。請確認兩台都使用新版和同一組配對碼。"
+                );
+            return UiLanguage.Text(
+                "尚未收到左機回覆。請核對左機 IP、網卡及防火牆。兩台也可改用同一個虛擬區網。"
+            );
         }
     }
 

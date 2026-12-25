@@ -45,6 +45,8 @@ sealed partial class VolumeLab : Window
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    internal Action RefreshLanguage;
+
     Controls.Button Button(string caption, Action action)
     {
         var b = new Controls.Button
@@ -153,7 +155,7 @@ sealed partial class VolumeLab : Window
             stage.ReleaseMouseCapture();
             practiceGrab = 0;
             motion = MotionFrame.Level;
-            status.Text = "雪景已暫停";
+            status.Text = UiLanguage.Text("雪景已暫停");
         }
         else if (IsLoaded && WindowState != WindowState.Minimized)
             tick.Start();
@@ -203,28 +205,33 @@ sealed partial class VolumeLab : Window
             sim.Receive();
         if (sim.Error != null)
         {
-            title.Text = "無法開啟三維模擬";
+            title.Text = UiLanguage.Text("無法開啟三維模擬");
             status.Text = sim.Error;
             tick.Stop();
             return;
         }
         state = sim.Last;
         string phase =
-            state.time < 2.1 ? "撞擊與堆積"
-            : state.time < 4.4 ? "水流分岔"
-            : state.time < 9.5 ? "日照融雪"
-            : "兩端排水";
+            state.time < 2.1 ? UiLanguage.Text("撞擊與堆積")
+            : state.time < 4.4 ? UiLanguage.Text("水流分岔")
+            : state.time < 9.5 ? UiLanguage.Text("日照融雪")
+            : UiLanguage.Text("兩端排水");
         if (!tuning.Is("water"))
-            phase = state.time >= 4.4 && tuning.Is("sun") ? "日照融雪" : "雪粒碰撞";
-        if (!tuning.Is("sun") && phase == "日照融雪")
-            phase = "雪與水";
+            phase =
+                state.time >= 4.4 && tuning.Is("sun")
+                    ? UiLanguage.Text("日照融雪")
+                    : UiLanguage.Text("雪粒碰撞");
+        if (!tuning.Is("sun") && phase == UiLanguage.Text("日照融雪"))
+            phase = UiLanguage.Text("雪與水");
         if (practice)
-            phase = "試滾雪球";
+            phase = UiLanguage.Text("試滾雪球");
         if (heat)
-            phase = tuning.Is("water") ? "加熱與排水" : "加熱融雪";
+            phase = tuning.Is("water")
+                ? UiLanguage.Text("加熱與排水")
+                : UiLanguage.Text("加熱融雪");
         title.Text = string.Format("{0}     {1:F2} s", phase, state.time);
         status.Text = string.Format(
-            "雪粒  {0:N0}      水粒  {1:N0}      球內  {2:N0}      已排出  {3:N0}",
+            UiLanguage.Text("雪粒  {0:N0}      水粒  {1:N0}      球內  {2:N0}      已排出  {3:N0}"),
             state.snow,
             state.water,
             state.packed,
@@ -241,7 +248,7 @@ sealed partial class VolumeLab : Window
     {
         tuning = values;
         sim = new Volume3(372, 198, 1008, 567, null, values.Is("smooth3"));
-        Title = "Snowfall  ·  3D 試驗場";
+        Title = UiLanguage.Text("Snowfall  ·  3D 試驗場");
         Background = ColorOf("#0D1929");
         FontFamily = new FontFamily("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
         Width = Math.Min(1010, SystemParameters.WorkArea.Width - 24);
@@ -264,7 +271,7 @@ sealed partial class VolumeLab : Window
             rotate = null;
         var hint = new Controls.TextBlock
         {
-            Text = "拖曳畫面可從不同角度觀察",
+            Text = UiLanguage.Text("拖曳畫面可從不同角度觀察"),
             FontSize = 13,
             Foreground = ColorOf("#96B3CE"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -277,35 +284,35 @@ sealed partial class VolumeLab : Window
             paused = false;
             practiceGrab = 0;
             hand = new Point(-999, -999);
-            pause.Content = "暫停";
-            AutomationProperties.SetName(pause, "暫停");
+            pause.Content = UiLanguage.Text("暫停");
+            AutomationProperties.SetName(pause, UiLanguage.Text("暫停"));
         };
         switchScene = delegate
         {
             practice = !practice;
             restart();
-            mode.Content = practice ? "回到水槽" : "試滾雪球";
+            mode.Content = practice ? UiLanguage.Text("回到水槽") : UiLanguage.Text("試滾雪球");
             AutomationProperties.SetName(mode, (string)mode.Content);
             hint.Text = practice
-                ? "滑過雪面滾球，按住左鍵可拾起或拋出"
-                : "拖曳畫面可從不同角度觀察";
+                ? UiLanguage.Text("滑過雪面滾球，按住左鍵可拾起或拋出")
+                : UiLanguage.Text("拖曳畫面可從不同角度觀察");
             rotate.Visibility = practice ? Visibility.Collapsed : Visibility.Visible;
             stage.Cursor = practice
                 ? System.Windows.Input.Cursors.Hand
                 : System.Windows.Input.Cursors.SizeAll;
         };
-        mode = Button("試滾雪球", switchScene);
+        mode = Button(UiLanguage.Text("試滾雪球"), switchScene);
         pause = Button(
-            "暫停",
+            UiLanguage.Text("暫停"),
             delegate
             {
                 paused = !paused;
-                pause.Content = paused ? "繼續" : "暫停";
+                pause.Content = paused ? UiLanguage.Text("繼續") : UiLanguage.Text("暫停");
                 AutomationProperties.SetName(pause, (string)pause.Content);
             }
         );
         Button(
-            "投雪球",
+            UiLanguage.Text("投雪球"),
             delegate
             {
                 instruction |= 2;
@@ -313,7 +320,7 @@ sealed partial class VolumeLab : Window
             }
         );
         heatButton = Button(
-            "加速融雪",
+            UiLanguage.Text("加速融雪"),
             delegate
             {
                 heat = true;
@@ -321,14 +328,36 @@ sealed partial class VolumeLab : Window
             }
         );
         rotate = Button(
-            "自動視角",
+            UiLanguage.Text("自動視角"),
             delegate
             {
                 manual = false;
                 dirty = true;
             }
         );
-        Button("重新開始", restart);
+        Button(UiLanguage.Text("重新開始"), restart);
+        RefreshLanguage = delegate
+        {
+            Title = UiLanguage.Text("Snowfall  ·  3D 試驗場");
+            string[] captions =
+            {
+                practice ? "回到水槽" : "試滾雪球",
+                paused ? "繼續" : "暫停",
+                "投雪球",
+                "加速融雪",
+                "自動視角",
+                "重新開始",
+            };
+            for (int i = 0; i < captions.Length; i++)
+            {
+                var button = (Controls.Button)actions.Children[i];
+                button.Content = UiLanguage.Text(captions[i]);
+                AutomationProperties.SetName(button, (string)button.Content);
+            }
+            hint.Text = UiLanguage.Text(
+                practice ? "滑過雪面滾球，按住左鍵可拾起或拋出" : "拖曳畫面可從不同角度觀察"
+            );
+        };
         bar.Children.Add(hint);
         Controls.DockPanel.SetDock(bar, Controls.Dock.Bottom);
         root.Children.Add(bar);

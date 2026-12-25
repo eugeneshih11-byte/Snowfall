@@ -96,15 +96,17 @@ internal sealed class MotionLink : IDisposable
         switch (code)
         {
             case "missing":
-                return "缺少 datachannel.dll，請完整解壓縮 Windows x64 版。";
+                return UiLanguage.Text("缺少 datachannel.dll，請完整解壓縮 Windows x64 版。");
             case "dependency":
-                return "無法載入體感相依項目，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。";
+                return UiLanguage.Text(
+                    "無法載入體感相依項目，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。"
+                );
             case "format":
-                return "體感元件格式或架構不符，請重新解壓縮 Windows x64 版。";
+                return UiLanguage.Text("體感元件格式或架構不符，請重新解壓縮 Windows x64 版。");
             case "version":
-                return "體感元件版本不相容，請從同一份 ZIP 重新解壓縮。";
+                return UiLanguage.Text("體感元件版本不相容，請從同一份 ZIP 重新解壓縮。");
             case "connection":
-                return "體感連線未建立，請檢查區網與防火牆。仍可用觸控互丟。";
+                return UiLanguage.Text("體感連線未建立，請檢查區網與防火牆。仍可用觸控互丟。");
             default:
                 return null;
         }

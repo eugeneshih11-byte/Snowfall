@@ -120,7 +120,7 @@ internal sealed class MotionInput
         get
         {
             lock (guard)
-                return status;
+                return UiLanguage.Text(status);
         }
     }
     public double Degrees
@@ -293,7 +293,7 @@ sealed partial class WeatherDesk
             new Controls.ColumnDefinition { Width = new GridLength(65) }
         );
         manualTilt.ColumnDefinitions.Add(new Controls.ColumnDefinition { Width = GridLength.Auto });
-        manualTilt.Children.Add(Text("左右傾斜", 13, "#E0EFFB", true));
+        manualTilt.Children.Add(Text(UiLanguage.Text("左右傾斜"), 13, "#E0EFFB", true));
         tiltSlider = new Controls.Slider
         {
             Minimum = -45,
@@ -306,7 +306,11 @@ sealed partial class WeatherDesk
             IsMoveToPointEnabled = true,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        NameControl(tiltSlider, "左右傾斜", "向左時雪球會往左滾，向右時會往右滾。按回正可恢復水平");
+        NameControl(
+            tiltSlider,
+            UiLanguage.Text("左右傾斜"),
+            UiLanguage.Text("向左時雪球會往左滾，向右時會往右滾。按回正可恢復水平")
+        );
         var mid = new Controls.Border
         {
             Width = 1,
@@ -323,15 +327,15 @@ sealed partial class WeatherDesk
         Controls.Grid.SetColumn(angleValue, 2);
         manualTilt.Children.Add(angleValue);
         var buttons = Row();
-        var level = Button("回正");
+        var level = Button(UiLanguage.Text("回正"));
         level.Padding = new Thickness(11, 5, 11, 5);
-        level.ToolTip = "將手動角度歸零，並把目前機身姿勢設為水平";
+        level.ToolTip = UiLanguage.Text("將手動角度歸零，並把目前機身姿勢設為水平");
         level.Click += delegate
         {
             tiltInput.Centre();
             tiltSlider.Value = 0;
         };
-        var shake = Button("搖一下");
+        var shake = Button(UiLanguage.Text("搖一下"));
         shake.Background = Ink("#16565D");
         shake.Margin = new Thickness(6, 0, 0, 0);
         shake.Click += delegate
@@ -364,7 +368,10 @@ sealed partial class WeatherDesk
     void UpdateAngle()
     {
         double d = tiltSlider.Value;
-        angleValue.Text = d == 0 ? "水平" : (d < 0 ? "左 " : "右 ") + Math.Abs(d) + "°";
+        angleValue.Text =
+            d == 0
+                ? UiLanguage.Text("水平")
+                : (d < 0 ? UiLanguage.Text("左 ") : UiLanguage.Text("右 ")) + Math.Abs(d) + "°";
     }
 
     internal void MotionStatus()
@@ -374,9 +381,9 @@ sealed partial class WeatherDesk
         bool enabled = model.Is("motion");
         bool usable = enabled && !tiltPaused;
         string status =
-            tiltPaused ? "雪景已暫停，繼續後可使用重力控制"
+            tiltPaused ? UiLanguage.Text("雪景已暫停，繼續後可使用重力控制")
             : enabled ? tiltInput.Status
-            : "開啟體感重力後，可手動傾斜或搖動雪景";
+            : UiLanguage.Text("開啟體感重力後，可手動傾斜或搖動雪景");
         if (tiltStatus.Text != status)
             tiltStatus.Text = status;
         if (manualTilt.IsEnabled != usable)

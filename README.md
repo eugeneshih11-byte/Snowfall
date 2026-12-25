@@ -10,6 +10,8 @@
 2. 執行 **Snowfall.exe**，收起控制中心。預設使用 2D，單機遊玩不用登入或配對。
 3. 等桌面底部或一般視窗頂端積了一點雪，沿雪面左右滑動滑鼠。按住雪球往上提，甩動時放開就能丟出去。想看它融化，按「放晴」，再把球拿到太陽旁邊。
 
+Select **English** in the desktop title bar to switch languages. Use **繁中** to switch back. Your choice is saved locally.
+
 雙擊通知區的雪花可開啟控制中心。要退出，右鍵選「結束飄雪」或執行 `Stop-Snowfall.cmd`。執行一次 `Add-Shortcuts.cmd` 可建立桌面捷徑，預設用 **Ctrl + Alt + Shift + S** 開關雪景。按控制中心左下角的快捷鍵，再按 Ctrl + Alt 加英文字母或數字（可加 Shift）即可修改，Esc 取消。請避開其他程式使用的組合。
 
 暫停會清空桌面雪景並關閉 3D 試驗場。若沒有開啟連線服務，儲存完成後約一秒就會退出，使用快捷鍵、桌面捷徑或 Snowfall.exe 重新開始。若已開啟連線服務，會保留配對並停止模擬。

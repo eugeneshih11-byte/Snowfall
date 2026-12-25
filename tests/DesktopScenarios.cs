@@ -871,6 +871,7 @@ internal static class DesktopScenarios
             deskPreview.Snapshot(page, "panel" + page + ".png");
         deskPreview.VerifyLinkLayout();
         deskPreview.Close();
+        WeatherDesk.VerifyEnglish();
         Console.WriteLine("PASS complete");
     }
 }
