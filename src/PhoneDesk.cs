@@ -268,7 +268,7 @@ sealed partial class WeatherDesk
                         ? UiLanguage.Text("手機已連線  ·  桌面暫停")
                         : (
                             phone.MotionChannel
-                                ? UiLanguage.Text("傾斜連線  ·  送出 ")
+                                ? UiLanguage.Text("重力連線  ·  送出 ")
                                 : UiLanguage.Text("已連線  ·  送出 ")
                         )
                             + phone.Sent
@@ -320,7 +320,7 @@ sealed partial class WeatherDesk
             ?? (
                 paired
                     ? UiLanguage.Text(
-                        "手機點「傾斜」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。"
+                        "手機點「重力」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。"
                     )
                 : on
                     ? UiLanguage.Text(

@@ -17,7 +17,7 @@ const path=require('node:path');
   const run=s=>page.evaluate(s);
   assert.deepEqual(errors,[]);
   await run("$('lang').click();$('gyro').click()");
-  assert.equal(await run("sensing&&$('tilt').textContent"),'Tilt');
+  assert.equal(await run("sensing&&$('tilt').textContent"),'Gravity');
   await run('balls=[];spawn(200,300,41);flakes=[];frame(100)');
   for(const [w,h] of [[844,390],[390,844],[320,568],[568,320],[390,844]]){
    await page.setViewportSize({width:w,height:h});
@@ -55,6 +55,20 @@ const path=require('node:path');
   await run("touch('pointermove',110,height-90,60);touch('pointerup',84,height-115,71)");
   assert.equal(await run('balls[0].vx<0&&balls[0].vy<0'),true);
   assert.deepEqual(await run('drag=[[5,5,0],[25,25,20],[25,25,130]];flick()'),[0,0]);
+  await run(`for(const sign of [-1,1]){
+   for(const speed of [150,1200]){
+    balls=[];dust=[];live=false;sky=0;
+    spawn(sign<0?24:width-24,200,24,sign*speed,10);
+    const before=mass();drift(.008);
+    if(speed===150&&!(balls.length===1&&balls[0].vx*sign<0))throw Error('gentle wall');
+    if(speed===1200&&(balls.length||!dust.length||dust.some(p=>p.vx*sign>=0)))throw Error('wall shatter');
+    if(Math.abs(mass()-before)>1e-5)throw Error('wall mass');
+   }
+   balls=[];dust=[];live=true;side=-sign;seenAt=time;
+   spawn(sign<0?24:width-24,200,24,sign*1800,0);drift(.008);
+   if(balls.length||dust.length||pending.length!==1)throw Error('transfer priority');
+   pending=[];live=false
+  }`);
   const pieces=await run(`(async()=>{
    const result=[];
    for(const r of [12,36,98]){

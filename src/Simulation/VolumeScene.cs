@@ -282,6 +282,8 @@ internal sealed class VolumeScene : ISnowballPointer
             return;
         }
         Volume3.Frame f = Volume3.Settings(options);
+        if (fluid.Reduced)
+            f.spacing = DesktopPacing.Spacing(w);
         motion.Apply(ref f);
         motion.jolt = 0;
         f.dt = (float)dt;

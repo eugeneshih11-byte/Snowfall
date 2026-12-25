@@ -140,7 +140,7 @@ internal static class UiLanguage
         { "設定已儲存", "Saved" },
         { "無法儲存，稍後重試", "Cannot save. Retrying soon." },
         { "開啟雪景設定", "Open settings" },
-        { "傾斜控制", "Tilt controls" },
+        { "重力控制", "Gravity controls" },
         { "搖一下", "Shake" },
         { "辨識工作列預覽邊緣", "Snow on taskbar previews" },
         { "稀疏", "Light snowfall" },
@@ -311,7 +311,7 @@ internal static class UiLanguage
             "尚未收到左機回覆。請核對左機 IP、網卡及防火牆。兩台也可改用同一個虛擬區網。",
             "No reply from the left PC. Check its IP, adapter and firewall, or use a shared VPN."
         },
-        { "傾斜控制已關閉", "Tilt controls off" },
+        { "重力控制已關閉", "Gravity controls off" },
         { "正在檢查加速度計…", "Checking accelerometer…" },
         {
             "未偵測到加速度計，可用下方手動控制",
@@ -335,7 +335,7 @@ internal static class UiLanguage
         { "右 ", "Right " },
         { "雪景已暫停，繼續後可使用重力控制", "Resume snow to use tilt controls." },
         {
-            "開啟傾斜控制後，可手動傾斜或搖動雪景",
+            "開啟重力控制後，可手動傾斜或搖動雪景",
             "Enable tilt controls to tilt or shake the scene."
         },
         {
@@ -343,19 +343,19 @@ internal static class UiLanguage
             "Missing datachannel.dll. Extract the full Windows x64 ZIP."
         },
         {
-            "無法載入傾斜相依項目，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。",
+            "無法載入感測元件，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。",
             "Cannot load motion support. Repair Visual C++ v14 x64 and extract all files."
         },
         {
-            "傾斜元件格式或架構不符，請重新解壓縮 Windows x64 版。",
+            "感測元件格式或架構不符，請重新解壓縮 Windows x64 版。",
             "Incorrect motion library format. Extract the Windows x64 ZIP."
         },
         {
-            "傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮。",
+            "感測元件版本不相容，請從同一份 ZIP 重新解壓縮。",
             "Motion version mismatch. Extract all files from one ZIP."
         },
         {
-            "傾斜連線未建立，請檢查區網與防火牆。仍可用觸控互丟。",
+            "重力連線未建立，請檢查區網與防火牆。仍可用觸控互丟。",
             "Check your network and firewall. Touch still works."
         },
         { "找不到網路，請先連上藍牙 PAN 或 Wi-Fi", "Connect to Wi-Fi or Bluetooth PAN." },
@@ -377,7 +377,7 @@ internal static class UiLanguage
             "For Bluetooth, enable tethering or Personal Hotspot, join the phone PAN in Windows, then choose Bluetooth above. Shared Wi-Fi also works."
         },
         { "手機已連線  ·  桌面暫停", "Phone linked · Paused" },
-        { "傾斜連線  ·  送出 ", "Tilt · Sent " },
+        { "重力連線  ·  送出 ", "Gravity · Sent " },
         { "已連線  ·  送出 ", "Linked · Sent " },
         { "  收到 ", "  Received " },
         { "等待手機掃碼", "Awaiting scan" },
@@ -403,8 +403,8 @@ internal static class UiLanguage
             "Choose a network, select Start link and scan. One phone per session."
         },
         {
-            "手機點「傾斜」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。",
-            "Tap Tilt on your phone. Allow motion access, then tilt to roll."
+            "手機點「重力」開啟免登入 HTTPS 雪景。允許動作存取後，左右傾斜可滾球。",
+            "Tap Gravity on your phone. Allow motion access, then tilt to roll."
         },
         {
             "僅在信任的網路使用。若無法連線，請檢查所選 IP 和 Windows 防火牆。",
@@ -534,7 +534,7 @@ internal static class UiLanguage
             "使用加速度計感應傾斜與晃動，也能手動控制",
             "Tilt or shake using a sensor or manual controls."
         },
-        { "傾斜靈敏度", "Sensitivity" },
+        { "重力靈敏度", "Sensitivity" },
         { "控制感測反應與「搖一下」的力度", "Tilt response and shake strength." },
         { "按住拖曳，放開就能丟出", "Hold to pick up, release to throw." },
         { "重力", "Gravity" },
@@ -555,8 +555,8 @@ internal static class UiLanguage
         },
         { "流暢優先", "Performance mode" },
         {
-            "使用 7 px 雪粒、36 px 桌面景深和 2 次求解。關閉恢復下方設定。切換會重新積雪",
-            "7 px spacing, 36 px depth, two iterations. Switching resets snow."
+            "依桌面寬度使用 7–12 px 雪粒，景深 36 px，每步求解 2 次。切換會重新積雪",
+            "7–12 px spacing by desktop width, 36 px depth, two iterations. Switching resets snow."
         },
         { "雪粒間距", "Particle spacing" },
         { "間距越小，粒子越細。改動會重建場景", "Smaller particles at lower values. Resets snow." },

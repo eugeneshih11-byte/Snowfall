@@ -52,6 +52,21 @@ internal sealed class DesktopPacing
         : costMs >= 12 ? .02f
         : .03f;
 
+    // A rolling ball may stay active for a long time. Bound the number of
+    // fixed steps per presentation even then, without skipping grab samples.
+    internal static float InteractiveBudget(double costMs) =>
+        costMs >= 26 ? .01f
+        : costMs >= 14 ? .02f
+        : .03f;
+
+    // Reserve time for foreground apps. A new gesture interrupts this wait.
+    internal static int Rest(long elapsedMs) => elapsedMs < 9 ? 0 : (int)Math.Min(36, elapsedMs);
+
+    // Scale parcel size with desktop width. Keep it fixed for the life of
+    // the scene so a full snowbank never needs resampling during a throw.
+    internal static int Spacing(double width) =>
+        Math.Max(7, Math.Min(12, (int)Math.Round(7 * Math.Sqrt(width / 640.0))));
+
     internal static double Scale(int x, int y) =>
-        Math.Max(.45, Math.Min(.8, Math.Sqrt(850000.0 / ((double)x * y))));
+        Math.Max(.45, Math.Min(.8, Math.Sqrt(420000.0 / ((double)x * y))));
 }

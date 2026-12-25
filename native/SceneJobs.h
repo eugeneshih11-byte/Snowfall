@@ -1,5 +1,16 @@
 #pragma once
 #include "SnowTypes.h"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#endif
 namespace snowfall {
 // Persistent workers per live 3D scene. The caller participates, small passes
 // run inline, and no worker spins while the overlay is paused. A pass ends
@@ -30,6 +41,10 @@ class SceneJobs {
         }
     }
     void threadMain() {
+#ifdef _WIN32
+        // std::thread starts at normal priority even when its parent runs below normal.
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
         unsigned seen = 0;
         unique_lock<mutex> lock(gate);
         for (;;) {

@@ -597,7 +597,7 @@ class DesktopOverlay : Window
             MenuChange("volume", volumeMenu.Checked ? 1 : 0);
         };
         menu.Items.Add(volumeMenu);
-        motionMenu = new WinForms.ToolStripMenuItem("傾斜控制") { CheckOnClick = true };
+        motionMenu = new WinForms.ToolStripMenuItem("重力控制") { CheckOnClick = true };
         motionMenu.Click += delegate
         {
             MenuChange("motion", motionMenu.Checked ? 1 : 0);
@@ -836,7 +836,10 @@ class DesktopOverlay : Window
                     drift
                 );
             if (smooth)
+            {
+                solver.DesktopManaged = true;
                 solver.PaceBackground = !interactive;
+            }
             drift.Step(Math.Max(.001, Math.Min(.08, now - previous)), m.X, m.Y);
             previous = now;
             Aim(m);
@@ -847,7 +850,7 @@ class DesktopOverlay : Window
                 panel.SunPosition(drift.DayProgress);
             }
             var interval = TimeSpan.FromMilliseconds(
-                smooth && !interactive ? 32
+                smooth && !interactive ? 40
                 : drift.Active || movingWindow != IntPtr.Zero ? 15
                 : 31
             );

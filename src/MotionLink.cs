@@ -99,14 +99,14 @@ internal sealed class MotionLink : IDisposable
                 return UiLanguage.Text("缺少 datachannel.dll，請完整解壓縮 Windows x64 版。");
             case "dependency":
                 return UiLanguage.Text(
-                    "無法載入傾斜相依項目，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。"
+                    "無法載入感測元件，請安裝或修復 Visual C++ v14 x64，並確認解壓完整。"
                 );
             case "format":
-                return UiLanguage.Text("傾斜元件格式或架構不符，請重新解壓縮 Windows x64 版。");
+                return UiLanguage.Text("感測元件格式或架構不符，請重新解壓縮 Windows x64 版。");
             case "version":
-                return UiLanguage.Text("傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮。");
+                return UiLanguage.Text("感測元件版本不相容，請從同一份 ZIP 重新解壓縮。");
             case "connection":
-                return UiLanguage.Text("傾斜連線未建立，請檢查區網與防火牆。仍可用觸控互丟。");
+                return UiLanguage.Text("重力連線未建立，請檢查區網與防火牆。仍可用觸控互丟。");
             default:
                 return null;
         }

@@ -247,6 +247,7 @@ sealed partial class Volume3 : IDisposable
     public int FrameRate { get; private set; }
     public readonly bool Reduced;
     internal volatile bool PaceBackground;
+    internal volatile bool DesktopManaged;
     Sphere[] bodies = new Sphere[0];
     Stats info;
     public string Error { get; private set; }
@@ -270,6 +271,7 @@ sealed partial class Volume3 : IDisposable
                 return false;
             }
             incoming.Enqueue(shot);
+            Monitor.PulseAll(sync);
             return true;
         }
     }
@@ -389,9 +391,11 @@ sealed partial class Volume3 : IDisposable
                     && f.grab == 0
                     && f.shakeKey == 0
                     && f.jolt == 0
-                    && segments == 1;
+                    && !HasGesture(samples, segments);
                 if (quiet)
                     budget = DesktopPacing.Budget(costMs);
+                else if (DesktopManaged)
+                    budget = DesktopPacing.InteractiveBudget(costMs);
                 float elapsed = 0;
                 for (int i = 0; i < segments; i++)
                     elapsed += samples[i].dt;
@@ -474,8 +478,22 @@ sealed partial class Volume3 : IDisposable
                 costMs = costMs * .7 + spent * .3;
                 // Give other desktop applications time even when a dense
                 // simulation cannot finish one fixed step in a display frame.
-                if (quiet && PaceBackground && spent >= 20)
-                    Thread.Sleep((int)Math.Min(30, spent));
+                int rest = quiet ? DesktopPacing.Rest(spent) : 0;
+                if (rest > 0)
+                    lock (sync)
+                    {
+                        if (
+                            !stopped
+                            && !suspended
+                            && PaceBackground
+                            && incoming.Count == 0
+                            && (
+                                !waiting
+                                || (input.grab == 0 && input.shakeKey == 0 && input.jolt == 0)
+                            )
+                        )
+                            Monitor.Wait(sync, rest);
+                    }
             }
         }
         catch (Exception e)
@@ -484,6 +502,7 @@ sealed partial class Volume3 : IDisposable
             {
                 Error = e.Message;
                 stopped = true;
+                Monitor.PulseAll(sync);
             }
         }
         finally
@@ -495,6 +514,14 @@ sealed partial class Volume3 : IDisposable
     }
 
     static readonly Sphere[] EmptyBodies = new Sphere[0];
+
+    static bool HasGesture(Frame[] frames, int count)
+    {
+        for (int i = 0; i < count; i++)
+            if (frames[i].grab != 0 || frames[i].shakeKey != 0 || frames[i].jolt != 0)
+                return true;
+        return false;
+    }
 
     static void CarryFling(ref Frame current, Frame older)
     {
@@ -519,6 +546,7 @@ sealed partial class Volume3 : IDisposable
             if (stopped || suspended == value)
                 return;
             suspended = value;
+            Monitor.PulseAll(sync);
             BuffersReleased = false;
             if (value)
             {
@@ -584,6 +612,8 @@ sealed partial class Volume3 : IDisposable
             input = f;
             pending = strips;
             waiting = true;
+            if (!PaceBackground || f.grab != 0 || f.shakeKey != 0 || f.jolt != 0)
+                Monitor.PulseAll(sync);
             signal.Set();
         }
         return Receive();
@@ -623,6 +653,7 @@ sealed partial class Volume3 : IDisposable
             if (stopped)
                 return;
             stopped = true;
+            Monitor.PulseAll(sync);
             signal.Set();
         }
     }

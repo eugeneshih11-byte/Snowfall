@@ -641,7 +641,7 @@ sealed partial class WeatherDesk : Window
             var slider = new Controls.Slider
             {
                 Minimum = option.min,
-                Maximum = option.max,
+                Maximum = option.key == "spacing" && !panel.IsEnabled ? 12 : option.max,
                 TickFrequency = option.step,
                 SmallChange = option.step,
                 LargeChange = option.step * 5,
@@ -652,7 +652,7 @@ sealed partial class WeatherDesk : Window
             };
             if (!panel.IsEnabled)
                 slider.Value =
-                    option.key == "spacing" ? 7
+                    option.key == "spacing" ? DesktopPacing.Spacing(SystemParameters.WorkArea.Width)
                     : option.key == "tank" ? 36
                     : 2;
             var amount = Text(slider.Value + option.unit, 13, "#8FE4E2", true);

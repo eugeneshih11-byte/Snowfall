@@ -73,7 +73,7 @@ class Sim {
 API void* snow_create(float w, float h, float dep, float space) {
     try {
         if (!(w >= 64 && h >= 64 && w <= 16384 && h <= 16384 && dep >= 24 && dep <= 200 &&
-              space >= 2.5f && space <= 8))
+              space >= 2.5f && space <= 12))
             return nullptr;
         return new Sim(w, h, dep, space);
     } catch (...) {

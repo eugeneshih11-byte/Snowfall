@@ -96,7 +96,15 @@ static class HibernateChecks
             || pace.Interacting(3, new Point(710, 100), false, d)
             || !pace.Interacting(4, new Point(710, 100), true, d)
             || DesktopPacing.Budget(25) >= DesktopPacing.Budget(5)
-            || DesktopPacing.Scale(1920, 1080) >= .8
+            || DesktopPacing.InteractiveBudget(29) != .01f
+            || DesktopPacing.InteractiveBudget(5) != .03f
+            || DesktopPacing.Rest(2) != 0
+            || DesktopPacing.Rest(20) != 20
+            || DesktopPacing.Rest(90) > 55
+            || DesktopPacing.Spacing(640) != 7
+            || DesktopPacing.Spacing(1536) != 11
+            || DesktopPacing.Spacing(3840) != 12
+            || DesktopPacing.Scale(1920, 1080) >= .56
         )
             throw new Exception("desktop pacing");
         Console.WriteLine(

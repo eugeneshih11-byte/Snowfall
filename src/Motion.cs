@@ -106,7 +106,7 @@ internal sealed class MotionInput
         manual;
     int generation,
         sign = -1;
-    string status = "傾斜控制已關閉";
+    string status = "重力控制已關閉";
     bool running;
     readonly bool hardware;
 
@@ -163,7 +163,7 @@ internal sealed class MotionInput
             manual = pending = 0;
             lastReading = -10;
             filter.Centre();
-            status = request ? "正在檢查加速度計…" : "傾斜控制已關閉";
+            status = request ? "正在檢查加速度計…" : "重力控制已關閉";
             if (request && !hardware)
                 status = "未偵測到加速度計，可用下方手動控制";
             if (request && hardware)
@@ -383,7 +383,7 @@ sealed partial class WeatherDesk
         string status =
             tiltPaused ? UiLanguage.Text("雪景已暫停，繼續後可使用重力控制")
             : enabled ? tiltInput.Status
-            : UiLanguage.Text("開啟傾斜控制後，可手動傾斜或搖動雪景");
+            : UiLanguage.Text("開啟重力控制後，可手動傾斜或搖動雪景");
         if (tiltStatus.Text != status)
             tiltStatus.Text = status;
         if (manualTilt.IsEnabled != usable)

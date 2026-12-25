@@ -1,4 +1,4 @@
-﻿Snowfall v18.2.0-rc7 測試版 | Windows x64
+﻿Snowfall v18.2.0-rc8 測試版 | Windows x64
 
 Click English in the title bar to switch languages. 按標題列的「繁中」可切回中文。
 
@@ -10,7 +10,7 @@ Click English in the title bar to switch languages. 按標題列的「繁中」�
 4. 執行 Add-Shortcuts.cmd 可建立捷徑，預設 Ctrl + Alt + Shift + S。按控制中心左下方的快捷鍵可修改。
    暫停會清空雪景。未開啟連線服務時程式會退出，按快捷鍵或開啟桌面捷徑即可重新開始。
 
-手機傾斜互丟另需 Microsoft Visual C++ v14 Redistributable x64。請完整解壓縮並保留 datachannel.dll。缺少相依元件時可在電腦安裝或修復 https://aka.ms/vc14/vc_redist.x64.exe ，再重啟 Snowfall。一般觸控互丟仍可使用。
+手機重力模式互丟另需 Microsoft Visual C++ v14 Redistributable x64。請完整解壓縮並保留 datachannel.dll。缺少相依元件時可在電腦安裝或修復 https://aka.ms/vc14/vc_redist.x64.exe ，再重啟 Snowfall。一般觸控互丟仍可使用。
 
 更多玩法
 
