@@ -146,7 +146,7 @@ sealed class Tuning
         new Option(
             3,
             "motion",
-            "體感重力",
+            "傾斜控制",
             "使用加速度計感應傾斜與晃動，也能手動控制",
             0,
             1,
@@ -157,7 +157,7 @@ sealed class Tuning
         new Option(
             3,
             "sensitivity",
-            "體感靈敏度",
+            "傾斜靈敏度",
             "控制感測反應與「搖一下」的力度",
             40,
             200,

@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#0b1833">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Crect width=%2240%22 height=%2240%22 rx=%229%22 fill=%22%230d2744%22/%3E%3Cpath stroke=%22%2399f3e9%22 stroke-width=%223%22 d=%22M20 4v32M6 12l28 16M6 28l28-16%22/%3E%3C/svg%3E">
 <title>Snowfall · 掌上雪景</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -23,8 +23,6 @@ button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:
 button:active{transform:scale(.96);background:#28566d}
 #gyro[aria-pressed=true]{color:#0a343d;background:#a3f0d5}
 #zero[hidden]{display:none}
-#zero{position:fixed;right:max(18px,env(safe-area-inset-right));top:max(126px,calc(105px + env(safe-area-inset-top)));font-size:12px}
-@media(max-width:370px){#toolbar{gap:5px}#gyro{font-size:0;gap:0}#toss{padding:0 10px!important}}
 #hint{max-width:93vw;white-space:normal!important;width:max-content;text-align:center}
 #toss{background:#abe9e7;color:#083443;border-color:#deffff60;font-weight:650;padding:0 16px}
 #hint{position:fixed;left:50%;bottom:29%;transform:translateX(-50%);font-size:13px;font-weight:510;white-space:nowrap;padding:10px 16px;pointer-events:none;transition:opacity .6s}
@@ -33,20 +31,33 @@ button:active{transform:scale(.96);background:#28566d}
 #sky{height:34px;padding:0 12px;pointer-events:auto;gap:5px;background:#123e55bd;border-color:#b3e6f355;font-size:13px;white-space:nowrap}
 #sky svg{width:15px;height:15px;color:#a2f6ff}
 #weather{top:max(70px,calc(49px + env(safe-area-inset-top)))}
-@media(max-width:420px){#toolbar{gap:6px}#gyro{gap:0;font-size:0}#toss{padding:0 11px}#weather{left:14px}#toolbar{right:14px}}
-@media(max-width:355px){#toss svg{display:none}#sky{padding:0 8px;font-size:12px}#sky svg{display:none}}
-@media(max-height:500px){#toolbar{top:max(60px,calc(47px + env(safe-area-inset-top)))}#hint{bottom:32%}}
+canvas{height:100dvh}
+#lang{pointer-events:auto;font-weight:600;height:38px;color:#b5f6f2}
+#status{margin-left:auto;margin-right:8px}
+#zero{position:absolute;top:50px;left:0;height:38px;font-size:12px}
+@media(max-width:450px){
+ #toolbar{right:12px;gap:5px}#weather{left:12px}
+ #gyro,#toss{padding:0 10px}#sky{padding:0 8px}
+ #gyro svg,#toss svg{display:none}
+ header{left:12px;right:12px}h1{font-size:19px;gap:4px}h1 svg{width:22px}
+ #status{font-size:11px;padding:7px 8px;margin-right:5px}
+}
+@media(max-width:365px){
+ #sky svg,h1 svg{display:none}#toolbar button{font-size:12px}#sky{font-size:12px}
+ #stats{max-width:100px}
+}
+@media(max-height:500px){#hint{bottom:32%}#zero{left:auto;right:100%;top:0;margin-right:6px;height:44px}}
 </style>
 <canvas id="scene" aria-label="在底部積雪滑動滾出雪球，抓住雪球往電腦那側丟出去"></canvas>
 <header><h1><svg viewBox="0 0 24 24"><path d="M12 1v22M2.5 6.5l19 11m0-11-19 11M9 3l3 3 3-3M9 21l3-3 3 3M2 10.2l4.8-1.3L5.5 4.3M18.5 19.7l-1.3-4.6 4.8-1.3M18.5 4.3l-1.3 4.6 4.8 1.3M2 13.8l4.8 1.3-1.3 4.6"/></svg>Snowfall</h1>
-<div id="status" role="status">掌上雪景</div></header>
+<div id="status" role="status">掌上雪景</div><button id="lang">EN</button></header>
 <div id="weather"><button id="sky" aria-label="切換手機天氣"><svg viewBox="0 0 20 20"><path d="M10 1v18M2 5l16 10m0-10L2 15M7 3l3 3 3-3M7 17l3-3 3 3"/></svg><span id="skyMode">飄雪</span>⌄</button><span id="stats"></span></div>
 <div id="toolbar">
-<button id="gyro" aria-label="開關體感" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8a10 10 0 0 1 4-5m-4 1v4h4M21 16a10 10 0 0 1-4 5m4-1v-4h-4M7 7l8-3 4 12-8 3zM13 15l1-.4"/></svg>體感</button>
+<button id="gyro" aria-label="開關傾斜" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8a10 10 0 0 1 4-5m-4 1v4h4M21 16a10 10 0 0 1-4 5m4-1v-4h-4M7 7l8-3 4 12-8 3zM13 15l1-.4"/></svg><span id="tilt">傾斜</span></button>
 <button id="new" aria-label="增加雪球"><svg viewBox="0 0 24 24"><circle cx="10" cy="14" r="7.5"/><path d="M18 2v8m-4-4h8"/></svg></button>
 <button id="toss"><svg viewBox="0 0 24 24"><path d="M3 17Q11 2 21 10m-7 3 7-3-3-7"/></svg><span id="label">試丟</span></button>
+<button id="zero" hidden>校正</button>
 </div>
-<button id="zero" hidden>回正</button>
 <div id="hint" aria-live="polite">沿底部的雪滑動滾球，抓住往上丟</div>
 <script>
 'use strict';
@@ -56,18 +67,110 @@ const secret=location.hash.slice(1),session=/^[a-f0-9]{32}$/.test(secret);
 let width=0,height=0,ratio=1,time=0,sky=0,side=1,live=false,paused=false,last=0,hintTime=0;
 let flakes=[],balls=[],dust=[],bank=[],grip=null,drag=[],pointer=null;
 let mobileSky=0,desktopSky=0;
+const english={
+ '飄雪':'Snow',
+ '暴風雪':'Blizzard',
+ '放晴':'Sunny',
+ '跟隨電腦':'Sync PC',
+ '手機持續飄雪':'Snowfall on your phone',
+ '手機暴風雪':'Blizzard on your phone',
+ '拿起雪球靠近太陽，會融得更快':'Hold a snowball near the sun to melt it faster',
+ '跟隨電腦天氣':'Following PC weather',
+ '拿穩手機，現在的角度會設為水平':'Hold still to set the neutral angle',
+ '左右傾斜讓球滾動，快速搖一下甩起雪':'Tilt to roll. Shake to scatter snow.',
+ '沒收到感測資料，請檢查 Safari 權限或裝置支援':'No readings. Check Safari permissions and sensor support.',
+ '已關閉傾斜':'Tilt off',
+ '正在恢復一般連線':'Restoring touch mode',
+ '傾斜需要 HTTPS，區網版仍能用手指滾球':'Tilt needs HTTPS. You can still roll by touch.',
+ '這個瀏覽器沒有提供動作感測器':'No motion sensor in this browser',
+ '未允許動作感測，仍可用手指控制':'Motion access denied. Touch controls still work.',
+ '請允許動作與方向存取，或用 Safari 開啟':'Allow motion and orientation access or open Safari',
+ '電腦缺少 datachannel.dll，請完整解壓縮 Snowfall':'Missing datachannel.dll on PC. Extract the entire ZIP',
+ '電腦無法載入傾斜元件，請安裝或修復 Visual C++ v14 x64':'Install or repair Visual C++ v14 x64 on PC',
+ '電腦的傾斜元件格式不符，請重新解壓縮 x64 版':'Extract the x64 build again on PC',
+ '電腦的傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮':'Extract all PC files from the same ZIP',
+ '傾斜連線未建立，請檢查區網或稍後再試':'Tilt link failed. Check Wi-Fi or try again',
+ '請等電腦連線完成，再點傾斜':'Wait for the PC to connect, then tap Tilt',
+ '等上一球送到再切換':'Wait for the last throw to arrive',
+ '請允許 Safari 彈出式視窗，再點傾斜':'Allow Safari pop-ups, then tap Tilt',
+ '。仍可用觸控互丟':'. Touch throws still work.',
+ '掌上雪景':'Pocket Snow',
+ '試丟':'Throw',
+ '。回原分頁可用觸控互丟':'. Return to the original tab for touch throws.',
+ '可單機玩傾斜。要互丟，請回到原分頁再點傾斜':'Tilt works offline. To play with your PC, tap Tilt again in the original tab.',
+ '已切換分頁':'Tab switched',
+ '在傾斜分頁互丟。關閉該分頁後可恢復連線':'Play in the Tilt tab. Close it to reconnect here.',
+ '正在連回電腦':'Linking to PC',
+ '點選「傾斜」並允許動作存取':'Tap Tilt and allow motion access',
+ '電腦已暫停，按「繼續雪景」恢復':'PC paused. Select Resume snow on your PC.',
+ '已連回電腦，點「傾斜」允許動作存取':'Connected. Tap Tilt to allow motion access.',
+ '← 抓住雪球，往左甩回電腦':'← Grab a ball and flick left to your PC',
+ '抓住雪球，往右甩回電腦 →':'Grab a ball and flick right to your PC →',
+ '電腦已暫停':'PC paused',
+ '← 電腦在左邊':'← PC left',
+ '電腦在右邊 →':'PC right →',
+ '丟回電腦':'To PC',
+ '送出 ':'Sent ',
+ '　收到 ':' · In ',
+ '接到了！按住雪球再丟回去':'Caught it! Grab and throw it back.',
+ '尚未連線':'Offline',
+ '請重新掃碼':'Scan again',
+ '正在重新連線':'Reconnecting',
+ '沿底部的雪滑動滾球，抓住往上丟':'Swipe through the snow below, then flick up',
+ '連線中':'Connecting',
+ '點「傾斜」開啟動作感測，或用手指滾球':'Tap Tilt to use motion, or roll by touch'
+};
+let lang=navigator.language.startsWith('zh')?'zh':'en';
+try{lang=localStorage.getItem('snowfall.lang')||lang}catch{}
+const tr=s=>lang==='en'?english[s]||s:s;
+let hintKey='',statusKey='掌上雪景',statsKey='',counts=null;
+function showStats(){
+ const value=counts?tr('送出 ')+counts[0]+tr('　收到 ')+counts[1]:tr(statsKey);
+ if($('stats').textContent!==value)$('stats').textContent=value
+}
+function showLabel(){
+ const value=tr(live&&!paused?'丟回電腦':'試丟');
+ if($('label').textContent!==value)$('label').textContent=value
+}
+function setLanguage(code){
+ if(!['zh','en'].includes(code))return;
+ lang=code;
+ try{localStorage.setItem('snowfall.lang',lang)}catch{}
+ const en=lang==='en';
+ document.documentElement.lang=en?'en':'zh-Hant';
+ document.title='Snowfall · '+tr('掌上雪景');
+ $('lang').textContent=en?'繁中':'EN';
+ $('tilt').textContent=en?'Tilt':'傾斜';
+ $('zero').textContent=en?'Recenter':'校正';
+ for(const [id,zh,label] of [
+  ['lang','切換為英文','Switch to Traditional Chinese'],['sky','切換手機天氣','Change weather'],
+  ['gyro','開關傾斜控制','Toggle tilt controls'],['new','增加雪球','Add a ball'],
+  ['scene','在底部積雪滑動滾出雪球，抓住雪球往電腦那側丟出去','Roll through snow and flick towards your PC']
+ ])$(id).setAttribute('aria-label',en?label:zh);
+ $('status').textContent=tr(statusKey);
+ $('hint').textContent=translateHint(hintKey);
+ showStats();showLabel();chooseWeather()
+}
+$('lang').onclick=()=>{
+ setLanguage(lang==='en'?'zh':'en');
+ if(peerOrigin&&window.opener)window.opener.postMessage({kind:'snow-language',lang},peerOrigin)
+};
 function chooseWeather(){
  const previous=sky;
  sky=mobileSky===3?desktopSky:mobileSky;
  if(previous!==sky)landscape();
- $('skyMode').textContent=['飄雪','暴風雪','放晴','跟隨電腦'][mobileSky]
+ $('skyMode').textContent=tr(['飄雪','暴風雪','放晴','跟隨電腦'][mobileSky])
 }
 $('sky').onclick=()=>{
  mobileSky=(mobileSky+1)%(live?4:3);chooseWeather();
  hint(['手機持續飄雪','手機暴風雪','拿起雪球靠近太陽，會融得更快','跟隨電腦天氣'][mobileSky],2200)
 };
 const back=document.createElement('canvas'),bg=back.getContext('2d');
-function hint(s,ms=4200){$('hint').textContent=s;$('hint').style.opacity='1';hintTime=performance.now()+ms}
+function translateHint(s){
+ if(english[s])return tr(s);
+ return s.split('。').map((part,i)=>tr(i?'。'+part:part)).join('')
+}
+function hint(s,ms=4200){hintKey=s;$('hint').textContent=translateHint(s);$('hint').style.opacity='1';hintTime=performance.now()+ms}
 function poly(c,points,fill){
  c.fillStyle=fill;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();
 }
@@ -83,7 +186,7 @@ function orbLight(){
 }
 function landscape(){
  const c=bg,w=width,h=height,day=sky===2,storm=sky===1;
- back.width=canvas.width;back.height=canvas.height;c.scale(ratio,ratio);
+ back.width=canvas.width;back.height=canvas.height;c.scale(canvas.width/w,canvas.height/h);
  let seed=3241;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
  c.fillStyle=linear(c,0,h*.74,day?['#366190','#86bfda','#ffe6b3','#fff2d8']:storm?['#0c1e36','#254561','#7994ac','#b9ccdd']:['#08132d','#123565','#42769b','#99d7dc','#ffd3b4']);
  c.fillRect(0,0,w,h);
@@ -151,13 +254,44 @@ function spawn(x=width*.5,y=height*.35,r=17,vx=0,vy=0,info={}){
  const q={x:clamp(x,r,width-r),y,r,vx,vy,spin:0,angle:0,loose:0,z:.5,vz:0,wx:0,wy:0,seed:rand()*9,...info};
  balls.push(q);return q
 }
+// Snow volume in radius-cubed units. Keep compacted snow below the visible surface.
+const packed=new Float64Array(161);
+function cellMass(){return width/160*12}
+function setDepth(i,total){
+ bank[i]=Math.min(height*.18,total);
+ packed[i]=total-bank[i]
+}
+function cancelDrag(){
+ const id=pointer;
+ pointer=grip=null;drag=[];
+ if(id!==null&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id)
+}
 function resize(){
- let w=innerWidth,h=innerHeight;if(w===width&&h===height)return;
- ratio=Math.min(devicePixelRatio||1,2.5);canvas.width=w*ratio;canvas.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);
- for(let q of balls){q.x*=w/width;q.y*=h/height}
- width=w;height=h;landscape();
- if(!bank.length)bank=Array.from({length:161},(_,i)=>Math.min(53,h*.082)+5*Math.sin(i*.085)+3*Math.cos(i*.2));
- if(!balls.length)spawn(w*.43,h*.9,Math.min(24,h*.046));
+ const {width:w,height:h}=canvas.getBoundingClientRect();
+ const scale=Math.min(devicePixelRatio||1,2);
+ if(!w||!h||w===width&&h===height&&scale===ratio)return;
+ const oldW=width,oldH=height;
+ const gaps=balls.map(q=>level(q.x)-q.r-q.y);
+ if(oldW){
+  cancelDrag();
+  if((w>h)!==(oldW>oldH))turnScreen()
+ }
+ width=w;height=h;ratio=scale;
+ canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+ ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+ landscape();
+ if(!oldW){
+  bank=Array.from({length:161},(_,i)=>Math.min(53,h*.082)+5*Math.sin(i*.085)+3*Math.cos(i*.2));
+  spawn(w*.43,h*.9,Math.min(24,h*.046))
+ }else{
+  for(let i=0;i<=160;i++)setDepth(i,(bank[i]+packed[i])*oldW/w);
+  balls.forEach((q,i)=>{
+   q.x=q.r+(q.x-q.r)*(w-2*q.r)/Math.max(1,oldW-2*q.r);
+   q.x=clamp(q.x,q.r,w-q.r);
+   q.y=level(q.x)-q.r-Math.max(0,gaps[i])*h/oldH
+  });
+  for(const list of [dust,waterDrops])for(const p of list){p.x*=w/oldW;p.y*=h/oldH}
+ }
  flakes=Array.from({length:Math.floor(clamp(w*h/1130,190,490))},()=>({x:rand()*w,y:rand()*h,r:.72+rand()**2*2.42,a:.40+rand()*.59,p:rand()*TAU}));
 }
 function level(x){
@@ -182,9 +316,19 @@ function drawBall(q){
 const gyro=$('gyro'),calibrate=$('zero');
 let sensing=false,registered=false,gravityX=0,neutral=0,filtered=0,previousG=null,
  lastTurn=-1000,lastSensor=0,motionTimer=0,measured=false,calibrating=true;
+let stableAfter=0,lastAngle=null;
 function screenAngle(){
- const a=screen.orientation?.angle??window.orientation??0;
- return (a+360)%360
+ const landscape=width>height;
+ for(const raw of [screen.orientation?.angle,window.orientation]){
+  if(Number.isFinite(raw)&&(Math.abs(raw)%180===90)===landscape)return (raw+360)%360
+ }
+ return landscape?90:0
+}
+function turnScreen(){
+ stableAfter=performance.now()+320;
+ lastAngle=null;
+ resetAngle();
+ requestAnimationFrame(resize)
 }
 function resetAngle(){
  previousG=null;gravityX=filtered=neutral=0;calibrating=true;lastSensor=0;measured=false;
@@ -201,7 +345,7 @@ function shakeScene(sign,power){
   if(bank[i]<4||rand()>.32*scale)continue;
   const share=bank[i]*(.07+.13*scale);
   let x=i*width/160;
-  dust.push({x,y:height-bank[i]-2,vx:sign*scale*(78+155*rand()),vy:-scale*(130+211*rand()),r:1.8+2.3*rand(),mass:share*width/160*3.4});
+  dust.push({x,y:height-bank[i]-2,vx:sign*scale*(78+155*rand()),vy:-scale*(130+211*rand()),r:1.8+2.3*rand(),mass:share*cellMass()});
   bank[i]-=share
  }
 }
@@ -209,6 +353,9 @@ function sampleMotion(e){
  if(!sensing||document.hidden)return;
  const g=e.accelerationIncludingGravity,rate=e.rotationRate,a=e.acceleration,now=performance.now();
  const angle=screenAngle(),rad=angle*PI/180;
+ if(lastAngle!==null&&angle!==lastAngle){turnScreen();return}
+ if(now<stableAfter)return;
+ lastAngle=angle;
  const cos=Math.cos(rad),sin=Math.sin(rad);
  const dt=lastSensor?clamp((now-lastSensor)/1000,.002,.08):.016;
  const validG=g&&[g.x,g.y,g.z].every(Number.isFinite)&&Math.hypot(g.x,g.y,g.z)>2;
@@ -263,11 +410,11 @@ function stopMotion(msg){
  if(msg)hint(msg)
 }
 gyro.onclick=async()=>{
- if(sensing){stopMotion('已關閉體感');return}
+ if(sensing){stopMotion('已關閉傾斜');return}
  if(handedOff){handedOff=false;popup=null;nextPoll(0);hint('正在恢復一般連線');return}
  if(session||!window.isSecureContext){
   if(typeof startMotionLink==='function'&&session){startMotionLink();return}
-  hint('體感需要 HTTPS，區網版仍能用手指滾球');return
+  hint('傾斜需要 HTTPS，區網版仍能用手指滾球');return
  }
  const source=window.DeviceMotionEvent;
  if(!source){hint('這個瀏覽器沒有提供動作感測器');return}
@@ -280,8 +427,8 @@ gyro.onclick=async()=>{
 };
 calibrate.onclick=()=>resetAngle();
 document.addEventListener('visibilitychange',()=>{if(sensing)watchMotion(!document.hidden)});
-window.addEventListener('orientationchange',resetAngle);
-screen.orientation?.addEventListener?.('change',resetAngle);
+window.addEventListener('orientationchange',turnScreen);
+screen.orientation?.addEventListener?.('change',turnScreen);
 window.addEventListener('pagehide',()=>watchMotion(false));
 window.addEventListener('pageshow',()=>{if(sensing&&!document.hidden)watchMotion(true)});
 const fields=['y','r','vx','vy','spin','angle','loose','z','vz','wx','wy'];
@@ -305,10 +452,10 @@ function privateSource(origin){
 }
 const motionProblems=new Map([
  ['missing','電腦缺少 datachannel.dll，請完整解壓縮 Snowfall'],
- ['dependency','電腦無法載入體感元件，請安裝或修復 Visual C++ v14 x64'],
- ['format','電腦的體感元件格式不符，請重新解壓縮 x64 版'],
- ['version','電腦的體感元件版本不相容，請從同一份 ZIP 重新解壓縮'],
- ['connection','體感連線未建立，請檢查區網或稍後再試']
+ ['dependency','電腦無法載入傾斜元件，請安裝或修復 Visual C++ v14 x64'],
+ ['format','電腦的傾斜元件格式不符，請重新解壓縮 x64 版'],
+ ['version','電腦的傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮'],
+ ['connection','傾斜連線未建立，請檢查區網或稍後再試']
 ]);
 let motionFailure='';
 function sendOffer(){
@@ -321,11 +468,11 @@ function sendOffer(){
  waitingPeer=false
 }
 async function startMotionLink() {
- if(!live){hint('請等電腦連線完成，再點體感');return}
+ if(!live){hint('請等電腦連線完成，再點傾斜');return}
  if(pending.length){hint('等上一球送到再切換');return}
  requestOffer=handoff=null;waitingPeer=false;motionFailure='';
  popup=window.open(staticSite+'#play','_blank');
- if(!popup){hint('請允許 Safari 彈出式視窗，再點體感');return}
+ if(!popup){hint('請允許 Safari 彈出式視窗，再點傾斜');return}
  try{
   const b=new Uint8Array(64);b[0]=17;new DataView(b.buffer).setUint32(4,client,true);
   const r=await fetch('/motion',{method:'POST',headers:{'X-Snowfall':secret},body:b,credentials:'omit',cache:'no-store'});
@@ -351,8 +498,8 @@ function localFallback(reason){
  if(oldChannel)oldChannel.close();
  if(oldPc)oldPc.close();
  live=false;
- status('掌上體感','#ffce8b');$('label').textContent='試丟';$('stats').textContent='';
- hint(motionProblems.has(reason)?motionProblems.get(reason)+'。回原分頁可用觸控互丟':'可單機玩體感。要互丟，請回到原分頁再點體感',9200)
+ status('掌上雪景','#ffce8b');showLabel();counts=null;statsKey='';showStats();
+ hint(motionProblems.has(reason)?motionProblems.get(reason)+'。回原分頁可用觸控互丟':'可單機玩傾斜。要互丟，請回到原分頁再點傾斜',9200)
 }
 function wire(data){
  return new Promise((resolve,reject)=>{
@@ -394,16 +541,22 @@ async function acceptOffer(msg,origin,source){
 window.addEventListener('message',async e=>{
  const m=e.data;if(!m||typeof m!=='object')return;
  if(securePlay&&e.source===window.opener&&privateSource(e.origin)){
+  if(m.kind==='snow-settings'&&Number.isInteger(m.mobileSky)&&m.mobileSky>=0&&m.mobileSky<=3){
+   mobileSky=m.mobileSky;setLanguage(m.lang);return
+  }
   if(m.kind==='snow-offer'&&!pc)acceptOffer(m,e.origin,e.source);
   if(m.kind==='snow-failed')localFallback(m.reason);
   return
  }
  if(!session||e.origin!==trustedOrigin||!popup||e.source!==popup)return;
- if(m.kind==='snow-ready'){waitingPeer=true;sendOffer()}
+ if(m.kind==='snow-language')setLanguage(m.lang);
+ if(m.kind==='snow-ready'){
+  popup.postMessage({kind:'snow-settings',lang,mobileSky},trustedOrigin);
+  waitingPeer=true;sendOffer()}
  if(m.kind==='snow-back'){handedOff=false;popup=null;clearTimeout(returnTimer);nextPoll(150)}
  if(m.kind==='snow-open'){
-  handedOff=true;clearTimeout(timer);live=false;status('已切換體感分頁','#85ffd7');
-  hint('在體感分頁互丟。關閉該分頁後可恢復連線',7000);
+  handedOff=true;clearTimeout(timer);live=false;status('已切換分頁','#85ffd7');
+  hint('在傾斜分頁互丟。關閉該分頁後可恢復連線',7000);
   clearTimeout(returnTimer);returnTimer=setTimeout(resumeLocal,850)
  }
  if(m.kind==='snow-answer'&&handoff&&typeof m.description==='string'&&m.description.length<=4096){
@@ -421,7 +574,7 @@ window.addEventListener('pagehide',()=>{
 });
 function startSecure(){
  status('正在連回電腦','#ffdb92');
- hint('點選「體感」並允許動作存取',9200);
+ hint('點選「傾斜」並允許動作存取',9200);
  if(!window.opener||!window.RTCPeerConnection){localFallback();return}
  const hello=()=>window.opener?.postMessage({kind:'snow-ready'},'*');
  spinTimer=setInterval(hello,510);hello();
@@ -439,7 +592,7 @@ function ship(q){
  let shot={...q,y:q.y/height,angle:q.angle%TAU,spin:clamp(q.spin,-2000,2000),id:++sequence};
  pending.push(shot);nextPoll(0);return true
 }
-function status(s,color){$('status').textContent=s;$('status').style.setProperty('--dot',color)}
+function status(s,color){if(statusKey!==s){statusKey=s;$('status').textContent=tr(s)}$('status').style.setProperty('--dot',color)}
 async function exchange(){
  if(busy||(!session&&!channel)||document.hidden||handedOff)return;
  busy=true;
@@ -468,12 +621,12 @@ async function exchange(){
   if(direction!==side)pending.length=0;
   if(!live||direction!==side||hold!==paused){
    side=direction;paused=hold;
-   hint(paused?'電腦已暫停，按「繼續雪景」恢復':securePlay&&!sensing?'已連回電腦，點「體感」允許動作存取':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
+   hint(paused?'電腦已暫停，按「繼續雪景」恢復':securePlay&&!sensing?'已連回電腦，點「傾斜」允許動作存取':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
   }
   seenAt=time;live=true;
   status(paused?'電腦已暫停':side>0?'← 電腦在左邊':'電腦在右邊 →',paused?'#ffd391':'#85ffd7');
-  $('label').textContent=paused?'試丟':'丟回電腦';
-  $('stats').textContent='送出 '+data.getUint16(62,true)+'　收到 '+data.getUint16(60,true);
+  showLabel();
+  counts=[data.getUint16(62,true),data.getUint16(60,true)];showStats();
   if(desktopSky!==weather){desktopSky=weather;chooseWeather()}
   if(id&&id!==inbox){
    let f={};fields.forEach((k,i)=>f[k]=data.getFloat32(16+i*4,true));
@@ -483,34 +636,41 @@ async function exchange(){
     inbox=id;hint('接到了！按住雪球再丟回去',2200)
    }
   }
-  delay=pending.length||id?25:paused?440:105;
+  delay=pending.length||id?24:paused?440:channel?32:60;
  }catch(err){
   if(err.message==='expired'||!live||time-seenAt>1.6){
-   live=false;paused=false;status('尚未連線','#ffce8b');$('label').textContent='試丟';
-   $('stats').textContent=err.message==='expired'?'請重新掃碼':'正在重新連線';
+   live=false;paused=false;status('尚未連線','#ffce8b');showLabel();
+   counts=null;statsKey=err.message==='expired'?'請重新掃碼':'正在重新連線';showStats();
   }
   delay=850
- }finally{clearTimeout(abort);busy=false;nextPoll(delay)}
+ }finally{clearTimeout(abort);busy=false;nextPoll(pending.length&&!sent&&delay<850?0:delay)}
 }
 function coords(e){return [e.clientX,e.clientY]}
 function roll(q,from,to){
- let dir=to>=from?1:-1;
+ const cell=cellMass(),start=Math.min(from,to)*160/width,end=Math.max(from,to)*160/width;
  let v=q.r**3;
- for(let i=Math.round(from/width*160);dir*(i-Math.round(to/width*160))<0;i+=dir){
-  if(i<0||i>160||v>=46**3)continue;
-  let share=Math.max(0,Math.min(bank[i]*.42,bank[i]-4,(46**3-v)/(width/160*3.4)));
-  bank[i]-=share;v+=share*width/160*3.4
+ for(let i=Math.round(start);i<=Math.round(end)&&v<46**3;i++){
+  const overlap=Math.min(end,i+.5)-Math.max(start,i-.5);
+  const amount=Math.min(bank[i]*(1-Math.pow(.58,overlap)),Math.max(0,bank[i]-3),(46**3-v)/cell);
+  setDepth(i,bank[i]+packed[i]-amount);
+  v+=amount*cell
  }
  q.r=Math.cbrt(v);q.angle+=(to-from)/q.r
 }
 function move(e){
  if(pointer!==e.pointerId||!grip)return;
- let [x,y]=coords(e),q=grip;
- const goal=clamp(x+q.offsetX,q.r,width-q.r),base=level(goal)-q.r;
- if(y+q.offsetY>base-10)roll(q,q.x,goal);
- q.x=goal;q.y=Math.min(y+q.offsetY,level(q.x)-q.r);
+ const [x,y]=coords(e),q=grip,goal=clamp(x+q.offsetX,q.r,width-q.r);
+ const gap=level(goal)-q.r-y-q.offsetY;
+ q.rolling=gap<(q.rolling?18:6);
+ if(q.rolling)roll(q,q.x,goal);
+ q.x=clamp(goal,q.r,width-q.r);
+ const floor=level(q.x)-q.r;
+ q.y=q.rolling?floor:Math.min(y+q.offsetY,floor);
  q.vx=q.vy=0;
- drag.push([x,y,e.timeStamp]);while(drag.length>2&&e.timeStamp-drag[0][2]>95)drag.shift()
+ const t=e.timeStamp;
+ if(t===drag[drag.length-1]?.[2])drag.pop();
+ drag.push([x,y,t]);
+ while(drag.length>2&&t-drag[1][2]>64)drag.shift()
 }
 canvas.addEventListener('pointerdown',e=>{
  if(pointer!==null)return;
@@ -519,22 +679,38 @@ canvas.addEventListener('pointerdown',e=>{
   const d=Math.hypot(q.x-x,q.y-y);
   if(d<q.r+20&&d<best){best=d;grip=q}
  }
- if(!grip&&y>level(x)-27)grip=spawn(x,level(x)-7,7);
+ if(!grip&&y>level(x)-27&&height-level(x)>3)grip=spawn(x,level(x)-7,7);
  if(!grip)return;
  pointer=e.pointerId;canvas.setPointerCapture(pointer);
+ grip.rolling=level(grip.x)-grip.y-grip.r<6;
  grip.offsetX=grip.x-x;grip.offsetY=grip.y-y;grip.spin=0;grip.vx=grip.vy=0;
  drag=[[x,y,e.timeStamp]];hintTime=0
 });
-canvas.addEventListener('pointermove',move);
+canvas.addEventListener('pointermove',e=>{
+ if(pointer!==e.pointerId)return;
+ for(const p of e.getCoalescedEvents?.()||[])move(p);
+ move(e)
+});
+function flick(){
+ let vx=0,vy=0,total=0;
+ const end=drag[drag.length-1][2];
+ for(let i=drag.length-1;i>0;i--){
+  const [x,y,t]=drag[i],[a,b,u]=drag[i-1],ms=t-u;
+  if(ms>72||end-t>=64||ms>=50&&x===a&&y===b)break;
+  if(ms<=0)continue;
+  const weight=Math.exp((t-end)/22)*Math.min(ms,64+t-end);
+  vx+=(x-a)*weight/ms;vy+=(y-b)*weight/ms;total+=weight
+ }
+ return total>=3?[vx*1000/total,vy*1000/total]:[0,0]
+}
 function release(e){
  if(pointer!==e.pointerId||!grip)return;
  const q=grip;
  if(e.type==='pointerup'){
   move(e);
-  let [x,y,t]=drag[0],dt=(e.timeStamp-t)*.001;
-  if(dt>.008&&dt<.17){
-   q.vx=clamp((e.clientX-x)/dt,-1900,1900);q.vy=clamp((e.clientY-y)/dt,-1640,1640);q.spin=q.vx/q.r*.75;
-  }
+  const [vx,vy]=flick();
+  q.vx=clamp(vx,-1900,1900);q.vy=clamp(vy,-1640,1640);
+  q.spin=q.vx/q.r*(q.rolling?1:.75);
  }
  grip=null;pointer=null;drag=[]
 }
@@ -563,6 +739,19 @@ function heatBall(q,dt){
  }
  return q.r<1
 }
+function fracture(q){
+ // Each fragment represents a volume, even when the rendering budget is reached.
+ const volume=q.r**3+Math.max(0,q.loose)*3/(4*PI);
+ const n=clamp(Math.ceil(Math.cbrt(volume)**2*.21),12,360);
+ const mass=volume/n,spread=clamp(q.vy*.34,170,620);
+ for(let j=0;j<n;j++){
+  const a=j*2.399963,d=q.r*.9*Math.sqrt((j+.5)/n);
+  const x=clamp(q.x+d*Math.cos(a),0,width);
+  dust.push({x,y:Math.min(level(x)-1,q.y+d*Math.sin(a)),
+   vx:q.vx*.24+Math.cos(a)*spread*(.3+.7*rand()),vy:-spread*(.1+.85*rand()),
+   r:Math.cbrt(mass)*(.38+.26*rand()),mass})
+ }
+}
 function drift(dt){
  for(let i=waterDrops.length-1;i>=0;i--){
   const d=waterDrops[i];d.vy+=dt*1420;d.vx+=gravityX*1420*dt;d.x+=dt*d.vx;d.y+=dt*d.vy;
@@ -578,14 +767,21 @@ function drift(dt){
     // Distribute a flake over a small footprint. Deeper drifts grow more
     // slowly, leaving room to see new snow immediately after rolling a ball.
     let m=(sky===1?2.9:2.3)*(.62+.28*p.r)*clamp(1-bank[i]/(height*.168),.16,1);
-    for(let j=-2;j<=2;j++)bank[clamp(i+j,0,160)]+=m*(1-Math.abs(j)/3)
+    for(let j=-2;j<=2;j++){
+     const k=clamp(i+j,0,160);
+     bank[k]=Math.min(height*.18,bank[k]+m*(1-Math.abs(j)/3))
+    }
    }
    p.x=rand()*width;p.y=-rand()*23
   }
  }
  for(let i=0;i<161;i++){
-  let avg=(bank[Math.max(0,i-1)]+bank[Math.min(160,i+1)])*.5;
-  bank[i]=clamp(bank[i]+(avg-bank[i])*Math.min(1,dt*11)-(sky===2&&(!paused||mobileSky!==3)?3*dt:0),0,height*.18)
+  const melt=sky===2&&(!paused||mobileSky!==3)?3*dt:0;
+  setDepth(i,Math.max(0,bank[i]+packed[i]-melt));
+  if(i){
+   const flux=(bank[i]-bank[i-1])*Math.min(.5,dt*5.5);
+   bank[i]-=flux;bank[i-1]+=flux
+  }
  }
  for(let i=balls.length-1;i>=0;i--){
   let q=balls[i];
@@ -613,9 +809,9 @@ function drift(dt){
   let floor=level(q.x);
   if(q.y+q.r>=floor&&q.vy>=0){
    q.y=floor-q.r;
-   if(q.vy>810){
-    const n=Math.min(100,Math.round(10+q.r*1.4)),mass=(q.r**3+q.loose*.2387)/n;
-    for(let j=0;j<n;j++)dust.push({x:q.x,y:q.y,vx:(rand()-.5)*430+.22*q.vx,vy:-rand()*320,r:rand()*3+.6,mass});
+   const crushDistance=clamp(2400/r,70,180)+.8*Math.min(64,height-floor);
+   if(q.vy*q.vy>2*1420*crushDistance){
+    fracture(q);
     balls.splice(i,1);continue
    }
    q.vy=q.vy>158?-q.vy*.12:0;
@@ -637,7 +833,7 @@ function drift(dt){
  }
  for(let i=dust.length-1;i>=0;i--){
   let p=dust[i];p.vx+=gravityX*1420*dt;p.vy+=1420*Math.sqrt(1-gravityX*gravityX)*dt;p.x=clamp(p.x+p.vx*dt,0,width);p.y+=p.vy*dt;
-  if(p.y>=level(p.x)){bank[Math.round(160*p.x/width)]+=p.mass/(width/160*3.4);dust.splice(i,1)}
+  if(p.y>=level(p.x)){const k=Math.round(160*p.x/width);setDepth(k,bank[k]+packed[k]+p.mass/cellMass());dust.splice(i,1)}
  }
  while(balls.length>32)balls.splice(balls[0]===grip?1:0,1)
 }
@@ -671,9 +867,11 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 window.addEventListener('resize',resize);
+window.visualViewport?.addEventListener('resize',resize);
+if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){live=false;clearTimeout(timer)}else{resize();resumeLocal()}});
-resize();hint('沿底部的雪滑動滾球，抓住往上丟',7500);
-if(session){status('連線中','#ffdb92');nextPoll(0)}else if(securePlay)startSecure();else hint('點「體感」開啟動作感測，或用手指滾球',6700);
+resize();setLanguage(lang);hint('沿底部的雪滑動滾球，抓住往上丟',7500);
+if(session){status('連線中','#ffdb92');nextPoll(0)}else if(securePlay)startSecure();else hint('點「傾斜」開啟動作感測，或用手指滾球',6700);
 requestAnimationFrame(frame);
 </script>
 </html>

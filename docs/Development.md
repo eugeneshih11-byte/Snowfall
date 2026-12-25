@@ -1,5 +1,7 @@
 # 開發 Snowfall
 
+手機回歸測試使用 Node.js、Playwright 和 Chromium。安裝後在專案根目錄執行 `node tests/PhonePage.cjs`。測試使用模擬感測器及來球封包，實機 Safari 權限、無線網路延遲與觸控手感仍需另驗。
+
 [快速開始](../README.md) · [玩法與連線](Playing.md) · [Windows CI](../.github/workflows/windows.yml)
 
 ## 建置與測試
@@ -18,11 +20,11 @@ dotnet csharpier --check src tests
 | 檢查 | 驗證範圍 |
 | --- | --- |
 | `-NativeTest` | 另編原生測試程式，檢查三維水槽、跨螢幕邊界、撞牆、滾球、窗沿跌落、融合、融化和質量守恆。 |
-| `-Test` | 在獨立程序載入正式 EXE 並繪製離屏畫面，再執行桌面與控制中心情境、原生介面、背景執行緒、雙程序傳球、手機斷線復原及配對測試。獨立子程序再驗證體感元件缺檔、格式錯誤、缺少匯出函式與缺少相依 DLL，並確認觸控可用。報告放在 `validation`。 |
+| `-Test` | 在獨立程序載入正式 EXE 並繪製離屏畫面，再執行桌面與控制中心情境、原生介面、背景執行緒、雙程序傳球、手機斷線復原及配對測試。獨立子程序再驗證傾斜元件缺檔、格式錯誤、缺少匯出函式與缺少相依 DLL，並確認觸控可用。報告放在 `validation`。 |
 | `Pack.ps1` | 核對可攜版檔案清單，再逐檔比對 ZIP 內容的 SHA-256。 |
 | Windows CI | 在 Windows 建置並執行上述步驟，比對五組固定回放，再測試解壓縮後的程式。 |
 
-跨機和手機測試使用本機回送。驗收實機網路時，請用兩台裝置實際配對、各試丟一球，核對雙向收件，再中斷重連。手機瀏覽器的體感授權和桌面硬體效能也要另行確認。
+跨機和手機測試使用本機回送。驗收實機網路時，請用兩台裝置實際配對、各試丟一球，核對雙向收件，再中斷重連。手機瀏覽器的傾斜授權和桌面硬體效能也要另行確認。
 
 ## 比對手感
 
@@ -62,4 +64,4 @@ Snowfall 自有程式碼採 [MIT 授權](../LICENSE)。第三方元件適用各�
 
 `vendor` 內的 Aether.Physics2D 2.2.0 是未修改的 net40 發行檔。請保留 [Ms-PL 授權及原作者聲明](../vendor/Aether-Notice.txt)。手機配對碼由 QRCoder 1.7.0 net40 在本機產生，附 [MIT 授權及作者聲明](../vendor/QRCoder-Notice.txt)。可攜版未做程式碼簽章。
 
-體感互丟使用 [libdatachannel v0.25.0](https://github.com/paullouisageneau/libdatachannel/tree/v0.25.0) 官方 Windows x64 發行檔，未修改。原始碼與建置步驟可從該版本取得。授權條款與相依元件聲明位於 [vendor/libdatachannel](../vendor/libdatachannel)，也會合併到可攜包的 `WebRTC-Notices.txt`。
+傾斜互丟使用 [libdatachannel v0.25.0](https://github.com/paullouisageneau/libdatachannel/tree/v0.25.0) 官方 Windows x64 發行檔，未修改。原始碼與建置步驟可從該版本取得。授權條款與相依元件聲明位於 [vendor/libdatachannel](../vendor/libdatachannel)，也會合併到可攜包的 `WebRTC-Notices.txt`。

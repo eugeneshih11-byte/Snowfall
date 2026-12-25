@@ -597,7 +597,7 @@ class DesktopOverlay : Window
             MenuChange("volume", volumeMenu.Checked ? 1 : 0);
         };
         menu.Items.Add(volumeMenu);
-        motionMenu = new WinForms.ToolStripMenuItem("體感重力") { CheckOnClick = true };
+        motionMenu = new WinForms.ToolStripMenuItem("傾斜控制") { CheckOnClick = true };
         motionMenu.Click += delegate
         {
             MenuChange("motion", motionMenu.Checked ? 1 : 0);
