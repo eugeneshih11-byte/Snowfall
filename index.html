@@ -53,7 +53,7 @@ canvas{height:100dvh}
 <div id="status" role="status">掌上雪景</div><button id="lang">EN</button></header>
 <div id="weather"><button id="sky" aria-label="切換手機天氣"><svg viewBox="0 0 20 20"><path d="M10 1v18M2 5l16 10m0-10L2 15M7 3l3 3 3-3M7 17l3-3 3 3"/></svg><span id="skyMode">飄雪</span>⌄</button><span id="stats"></span></div>
 <div id="toolbar">
-<button id="gyro" aria-label="開關傾斜" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8a10 10 0 0 1 4-5m-4 1v4h4M21 16a10 10 0 0 1-4 5m4-1v-4h-4M7 7l8-3 4 12-8 3zM13 15l1-.4"/></svg><span id="tilt">傾斜</span></button>
+<button id="gyro" aria-label="開關重力" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8a10 10 0 0 1 4-5m-4 1v4h4M21 16a10 10 0 0 1-4 5m4-1v-4h-4M7 7l8-3 4 12-8 3zM13 15l1-.4"/></svg><span id="tilt">重力</span></button>
 <button id="new" aria-label="增加雪球"><svg viewBox="0 0 24 24"><circle cx="10" cy="14" r="7.5"/><path d="M18 2v8m-4-4h8"/></svg></button>
 <button id="toss"><svg viewBox="0 0 24 24"><path d="M3 17Q11 2 21 10m-7 3 7-3-3-7"/></svg><span id="label">試丟</span></button>
 <button id="zero" hidden>校正</button>
@@ -77,33 +77,33 @@ const english={
  '拿起雪球靠近太陽，會融得更快':'Hold a snowball near the sun to melt it faster',
  '跟隨電腦天氣':'Following PC weather',
  '拿穩手機，現在的角度會設為水平':'Hold still to set the neutral angle',
- '左右傾斜讓球滾動，快速搖一下甩起雪':'Tilt to roll. Shake to scatter snow.',
+ '手機往哪邊歪，球就往哪邊滾。搖一下，雪會飛起來':'Tilt your phone to roll. Shake it to scatter snow.',
  '沒收到感測資料，請檢查 Safari 權限或裝置支援':'No readings. Check Safari permissions and sensor support.',
- '已關閉傾斜':'Tilt off',
+ '已關閉重力控制':'Gravity off',
  '正在恢復一般連線':'Restoring touch mode',
- '傾斜需要 HTTPS，區網版仍能用手指滾球':'Tilt needs HTTPS. You can still roll by touch.',
+ '重力控制需要 HTTPS，區網版仍能用手指滾球':'Gravity needs HTTPS. You can still roll by touch.',
  '這個瀏覽器沒有提供動作感測器':'No motion sensor in this browser',
  '未允許動作感測，仍可用手指控制':'Motion access denied. Touch controls still work.',
  '請允許動作與方向存取，或用 Safari 開啟':'Allow motion and orientation access or open Safari',
  '電腦缺少 datachannel.dll，請完整解壓縮 Snowfall':'Missing datachannel.dll on PC. Extract the entire ZIP',
- '電腦無法載入傾斜元件，請安裝或修復 Visual C++ v14 x64':'Install or repair Visual C++ v14 x64 on PC',
- '電腦的傾斜元件格式不符，請重新解壓縮 x64 版':'Extract the x64 build again on PC',
- '電腦的傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮':'Extract all PC files from the same ZIP',
- '傾斜連線未建立，請檢查區網或稍後再試':'Tilt link failed. Check Wi-Fi or try again',
- '請等電腦連線完成，再點傾斜':'Wait for the PC to connect, then tap Tilt',
+ '電腦無法載入感測元件，請安裝或修復 Visual C++ v14 x64':'Install or repair Visual C++ v14 x64 on PC',
+ '電腦的感測元件格式不符，請重新解壓縮 x64 版':'Extract the x64 build again on PC',
+ '電腦的感測元件版本不相容，請從同一份 ZIP 重新解壓縮':'Extract all PC files from the same ZIP',
+ '手機連線未建立，請檢查區網或稍後再試':'Gravity link failed. Check Wi-Fi or try again',
+ '請等電腦連線完成，再點重力':'Wait for the PC to connect, then tap Gravity',
  '等上一球送到再切換':'Wait for the last throw to arrive',
- '請允許 Safari 彈出式視窗，再點傾斜':'Allow Safari pop-ups, then tap Tilt',
+ '請允許 Safari 彈出式視窗，再點重力':'Allow Safari pop-ups, then tap Gravity',
  '。仍可用觸控互丟':'. Touch throws still work.',
  '掌上雪景':'Pocket Snow',
  '試丟':'Throw',
  '。回原分頁可用觸控互丟':'. Return to the original tab for touch throws.',
- '可單機玩傾斜。要互丟，請回到原分頁再點傾斜':'Tilt works offline. To play with your PC, tap Tilt again in the original tab.',
+ '目前是單機模式。要互丟，請回到原分頁再點重力':'Gravity works offline. To play with your PC, tap Gravity again in the original tab.',
  '已切換分頁':'Tab switched',
- '在傾斜分頁互丟。關閉該分頁後可恢復連線':'Play in the Tilt tab. Close it to reconnect here.',
+ '在遊戲分頁互丟。關閉該分頁後可恢復連線':'Play in the Gravity tab. Close it to reconnect here.',
  '正在連回電腦':'Linking to PC',
- '點選「傾斜」並允許動作存取':'Tap Tilt and allow motion access',
+ '點選「重力」並允許動作存取':'Tap Gravity and allow motion access',
  '電腦已暫停，按「繼續雪景」恢復':'PC paused. Select Resume snow on your PC.',
- '已連回電腦，點「傾斜」允許動作存取':'Connected. Tap Tilt to allow motion access.',
+ '已連回電腦，點「重力」允許動作存取':'Connected. Tap Gravity to allow motion access.',
  '← 抓住雪球，往左甩回電腦':'← Grab a ball and flick left to your PC',
  '抓住雪球，往右甩回電腦 →':'Grab a ball and flick right to your PC →',
  '電腦已暫停':'PC paused',
@@ -118,7 +118,7 @@ const english={
  '正在重新連線':'Reconnecting',
  '沿底部的雪滑動滾球，抓住往上丟':'Swipe through the snow below, then flick up',
  '連線中':'Connecting',
- '點「傾斜」開啟動作感測，或用手指滾球':'Tap Tilt to use motion, or roll by touch'
+ '點「重力」開啟動作感測，或用手指滾球':'Tap Gravity to use motion, or roll by touch'
 };
 let lang=navigator.language.startsWith('zh')?'zh':'en';
 try{lang=localStorage.getItem('snowfall.lang')||lang}catch{}
@@ -140,11 +140,11 @@ function setLanguage(code){
  document.documentElement.lang=en?'en':'zh-Hant';
  document.title='Snowfall · '+tr('掌上雪景');
  $('lang').textContent=en?'繁中':'EN';
- $('tilt').textContent=en?'Tilt':'傾斜';
+ $('tilt').textContent=en?'Gravity':'重力';
  $('zero').textContent=en?'Recenter':'校正';
  for(const [id,zh,label] of [
   ['lang','切換為英文','Switch to Traditional Chinese'],['sky','切換手機天氣','Change weather'],
-  ['gyro','開關傾斜控制','Toggle tilt controls'],['new','增加雪球','Add a ball'],
+  ['gyro','開關重力控制','Toggle gravity controls'],['new','增加雪球','Add a ball'],
   ['scene','在底部積雪滑動滾出雪球，抓住雪球往電腦那側丟出去','Roll through snow and flick towards your PC']
  ])$(id).setAttribute('aria-label',en?label:zh);
  $('status').textContent=tr(statusKey);
@@ -380,7 +380,7 @@ function sampleMotion(e){
  if(calibrating){neutral=filtered=current;calibrating=false;lastTurn=now}
  if(!measured){
   measured=true;clearTimeout(motionTimer);
-  hint('左右傾斜讓球滾動，快速搖一下甩起雪',4300)
+  hint('手機往哪邊歪，球就往哪邊滾。搖一下，雪會飛起來',4300)
  }
  const spin=(turn*.92-yaw*.42)*PI/180;
  const estimate=clamp(filtered+spin*dt,-1,1);
@@ -410,11 +410,11 @@ function stopMotion(msg){
  if(msg)hint(msg)
 }
 gyro.onclick=async()=>{
- if(sensing){stopMotion('已關閉傾斜');return}
+ if(sensing){stopMotion('已關閉重力控制');return}
  if(handedOff){handedOff=false;popup=null;nextPoll(0);hint('正在恢復一般連線');return}
  if(session||!window.isSecureContext){
   if(typeof startMotionLink==='function'&&session){startMotionLink();return}
-  hint('傾斜需要 HTTPS，區網版仍能用手指滾球');return
+  hint('重力控制需要 HTTPS，區網版仍能用手指滾球');return
  }
  const source=window.DeviceMotionEvent;
  if(!source){hint('這個瀏覽器沒有提供動作感測器');return}
@@ -452,10 +452,10 @@ function privateSource(origin){
 }
 const motionProblems=new Map([
  ['missing','電腦缺少 datachannel.dll，請完整解壓縮 Snowfall'],
- ['dependency','電腦無法載入傾斜元件，請安裝或修復 Visual C++ v14 x64'],
- ['format','電腦的傾斜元件格式不符，請重新解壓縮 x64 版'],
- ['version','電腦的傾斜元件版本不相容，請從同一份 ZIP 重新解壓縮'],
- ['connection','傾斜連線未建立，請檢查區網或稍後再試']
+ ['dependency','電腦無法載入感測元件，請安裝或修復 Visual C++ v14 x64'],
+ ['format','電腦的感測元件格式不符，請重新解壓縮 x64 版'],
+ ['version','電腦的感測元件版本不相容，請從同一份 ZIP 重新解壓縮'],
+ ['connection','手機連線未建立，請檢查區網或稍後再試']
 ]);
 let motionFailure='';
 function sendOffer(){
@@ -468,11 +468,11 @@ function sendOffer(){
  waitingPeer=false
 }
 async function startMotionLink() {
- if(!live){hint('請等電腦連線完成，再點傾斜');return}
+ if(!live){hint('請等電腦連線完成，再點重力');return}
  if(pending.length){hint('等上一球送到再切換');return}
  requestOffer=handoff=null;waitingPeer=false;motionFailure='';
  popup=window.open(staticSite+'#play','_blank');
- if(!popup){hint('請允許 Safari 彈出式視窗，再點傾斜');return}
+ if(!popup){hint('請允許 Safari 彈出式視窗，再點重力');return}
  try{
   const b=new Uint8Array(64);b[0]=17;new DataView(b.buffer).setUint32(4,client,true);
   const r=await fetch('/motion',{method:'POST',headers:{'X-Snowfall':secret},body:b,credentials:'omit',cache:'no-store'});
@@ -499,7 +499,7 @@ function localFallback(reason){
  if(oldPc)oldPc.close();
  live=false;
  status('掌上雪景','#ffce8b');showLabel();counts=null;statsKey='';showStats();
- hint(motionProblems.has(reason)?motionProblems.get(reason)+'。回原分頁可用觸控互丟':'可單機玩傾斜。要互丟，請回到原分頁再點傾斜',9200)
+ hint(motionProblems.has(reason)?motionProblems.get(reason)+'。回原分頁可用觸控互丟':'目前是單機模式。要互丟，請回到原分頁再點重力',9200)
 }
 function wire(data){
  return new Promise((resolve,reject)=>{
@@ -556,7 +556,7 @@ window.addEventListener('message',async e=>{
  if(m.kind==='snow-back'){handedOff=false;popup=null;clearTimeout(returnTimer);nextPoll(150)}
  if(m.kind==='snow-open'){
   handedOff=true;clearTimeout(timer);live=false;status('已切換分頁','#85ffd7');
-  hint('在傾斜分頁互丟。關閉該分頁後可恢復連線',7000);
+  hint('在遊戲分頁互丟。關閉該分頁後可恢復連線',7000);
   clearTimeout(returnTimer);returnTimer=setTimeout(resumeLocal,850)
  }
  if(m.kind==='snow-answer'&&handoff&&typeof m.description==='string'&&m.description.length<=4096){
@@ -574,7 +574,7 @@ window.addEventListener('pagehide',()=>{
 });
 function startSecure(){
  status('正在連回電腦','#ffdb92');
- hint('點選「傾斜」並允許動作存取',9200);
+ hint('點選「重力」並允許動作存取',9200);
  if(!window.opener||!window.RTCPeerConnection){localFallback();return}
  const hello=()=>window.opener?.postMessage({kind:'snow-ready'},'*');
  spinTimer=setInterval(hello,510);hello();
@@ -621,7 +621,7 @@ async function exchange(){
   if(direction!==side)pending.length=0;
   if(!live||direction!==side||hold!==paused){
    side=direction;paused=hold;
-   hint(paused?'電腦已暫停，按「繼續雪景」恢復':securePlay&&!sensing?'已連回電腦，點「傾斜」允許動作存取':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
+   hint(paused?'電腦已暫停，按「繼續雪景」恢復':securePlay&&!sensing?'已連回電腦，點「重力」允許動作存取':side>0?'← 抓住雪球，往左甩回電腦':'抓住雪球，往右甩回電腦 →',6500)
   }
   seenAt=time;live=true;
   status(paused?'電腦已暫停':side>0?'← 電腦在左邊':'電腦在右邊 →',paused?'#ffd391':'#85ffd7');
@@ -739,16 +739,21 @@ function heatBall(q,dt){
  }
  return q.r<1
 }
-function fracture(q){
+function breaksOnImpact(radius,normalSpeed,depth=0){
+ const crushDistance=clamp(2400/radius,70,180)+.8*Math.min(64,depth);
+ return normalSpeed>0&&normalSpeed*normalSpeed>2*1420*crushDistance
+}
+function fracture(q,wall=0){
  // Each fragment represents a volume, even when the rendering budget is reached.
  const volume=q.r**3+Math.max(0,q.loose)*3/(4*PI);
  const n=clamp(Math.ceil(Math.cbrt(volume)**2*.21),12,360);
- const mass=volume/n,spread=clamp(q.vy*.34,170,620);
+ const mass=volume/n,spread=clamp((wall?Math.abs(q.vx):q.vy)*.34,170,620);
  for(let j=0;j<n;j++){
   const a=j*2.399963,d=q.r*.9*Math.sqrt((j+.5)/n);
   const x=clamp(q.x+d*Math.cos(a),0,width);
   dust.push({x,y:Math.min(level(x)-1,q.y+d*Math.sin(a)),
-   vx:q.vx*.24+Math.cos(a)*spread*(.3+.7*rand()),vy:-spread*(.1+.85*rand()),
+   vx:wall?wall*spread*(.15+.85*rand()):q.vx*.24+Math.cos(a)*spread*(.3+.7*rand()),
+   vy:wall?q.vy*.23+Math.sin(a)*spread*.8:-spread*(.1+.85*rand()),
    r:Math.cbrt(mass)*(.38+.26*rand()),mass})
  }
 }
@@ -802,6 +807,10 @@ function drift(dt){
    let left=q.x<=r;
    if((left?1:-1)*q.vx<0){
     if((left?-1:1)===-side&&ship(q)){balls.splice(i,1);continue}
+    q.x=left?r:width-r;
+    if(breaksOnImpact(r,Math.abs(q.vx))){
+     fracture(q,left?1:-1);balls.splice(i,1);continue
+    }
     q.vx*=-.32;q.spin*=-.4
    }
    q.x=clamp(q.x,r,width-r)
@@ -809,8 +818,7 @@ function drift(dt){
   let floor=level(q.x);
   if(q.y+q.r>=floor&&q.vy>=0){
    q.y=floor-q.r;
-   const crushDistance=clamp(2400/r,70,180)+.8*Math.min(64,height-floor);
-   if(q.vy*q.vy>2*1420*crushDistance){
+   if(breaksOnImpact(r,q.vy,height-floor)){
     fracture(q);
     balls.splice(i,1);continue
    }
@@ -871,7 +879,7 @@ window.visualViewport?.addEventListener('resize',resize);
 if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){live=false;clearTimeout(timer)}else{resize();resumeLocal()}});
 resize();setLanguage(lang);hint('沿底部的雪滑動滾球，抓住往上丟',7500);
-if(session){status('連線中','#ffdb92');nextPoll(0)}else if(securePlay)startSecure();else hint('點「傾斜」開啟動作感測，或用手指滾球',6700);
+if(session){status('連線中','#ffdb92');nextPoll(0)}else if(securePlay)startSecure();else hint('點「重力」開啟動作感測，或用手指滾球',6700);
 requestAnimationFrame(frame);
 </script>
 </html>
